@@ -45,6 +45,20 @@ tools/drive_session.sh --finish --speed       # 정지 + 기록 가져오기 + t
 - 코스가 11/26 `Practice1126b`와 같으면 그대로 씁니다(`agent_preview.yaml`의 `course`/`map_dir`).
 - 바뀌었으면 지도를 다시 땁니다(`CAR_PLAN_1126.md` 2절): `tools/map_session.sh` → 3바퀴 → `tools/map_session.sh --finish Practice1202` → commit / push.
 
+## 2-1. 공식 예선 코스 지도 (가능하면 최우선, 30분)
+
+예선 코스를 딸 수 있으면 **이게 가장 중요한 데이터**입니다. 이 코스와 그 변형들로 학습합니다.
+```bash
+tools/map_session.sh                         # 지도용 IL 11, 2 m/s, 3바퀴 이상 (TELEOP s -> agent Enter -> r)
+tools/map_session.sh --finish Qualify1202    # 지도 + 코스(양방향) + 시뮬레이터 확인
+git add -f maps/run_1202_* src/f1tenth/installation/maps_real/Qualify1202* src/f1tenth_ros/f1tenth_stack/config/agent_preview*.yaml
+git commit -m "map: qualifying course 12/02" && git push
+```
+- 확인 4가지는 `CAR_PLAN_1126.md` 2절과 같습니다(벽 한 겹, 흰 영역이 통로만, expert 완주, 줄자로 통로 폭 3–4곳).
+- **줄자 값과 사진(코스 전체, 좁은 곳, 헤어핀)**을 남겨 주세요. 변형 맵의 폭 범위를 정하는 데 씁니다.
+- 출발 위치(우리 차와 상대 차)도 알 수 있으면 적어 주세요. 같은 코스에서 서로 다른 지점에서 출발합니다.
+- 예선 코스에서 3번 자동 속도 증가를 하면 한계 측정과 그 코스 기록을 한 번에 얻습니다(공간과 시간이 허락하면).
+
 ## 3. 코스 주행 자동 속도 증가: 횡가속·가속·제동 한계 (40분)
 
 위치 정보 모델로 상한을 4.0에서 15초마다 0.5씩 8.0까지 올립니다(`agent_preview.yaml`: `speed_ramp_start 4.0`, `speed_ramp_step 0.5`, `speed_ramp_every 15`, `speed_ramp_max 8.0`, 11/26부터 켜져 있음).
@@ -83,7 +97,10 @@ git add -f logs/run_1202_*_extracted && git commit -m "car 12/02 logs" && git pu
 1. `speed_analysis.py`(직선)와 `limits_from_log.py`(코스)로 가속·제동·횡가속·속도 보정값을 정리합니다.
 2. 위 규칙으로 계획값을 정해 시뮬레이터(`sim2real.a_max`, `a_brake`, 마찰 기준과 범위 축소)와 학습 속도표를 맞춥니다.
 3. 같은 값으로 모든 코스의 레이스 라인을 다시 만들고(`tools/mintime_raceline.py --a_lat --a_acc --a_brake`) 시뮬레이터로 검증합니다.
-4. 결과를 가지고 학습 방향을 같이 정합니다.
+4. **예선 코스 변형 맵:** 딴 예선 코스에서 벽 위치를 ±5–15 cm씩 밀고(다른 차들이 부딪혀 벽이 밀리는 경우), 통로 폭과 튜브 벽의 굴곡을
+   조금씩 바꾼 변형 수십–백여 개를 양방향으로 만들고, 같은 한계값으로 레이스 라인을 만듭니다. 일부는 평가 전용으로 남깁니다.
+   학습 비중을 크게(예: 20–30 %) 주되, 다른 코스 계열도 섞어 한 코스에만 맞춰지지 않게 합니다.
+5. 결과를 가지고 학습 방향을 같이 정합니다.
 
 ## 대략의 시간
 
@@ -92,11 +109,12 @@ git add -f logs/run_1202_*_extracted && git commit -m "car 12/02 logs" && git pu
 | 0 준비 | 10분 |
 | 1 직선 가속·제동·속도 보정 | 40분 |
 | 2 지도 (코스가 바뀐 경우만) | 0–30분 |
+| 2-1 예선 코스 지도 (가능하면) | 30분 |
 | 3 자동 속도 증가 | 40분 |
 | 4 LiDAR 모델 비교 (선택) | 20분 |
 | 합계 | 약 1.5–2.5시간 |
 
-시간이 부족하면 **1 → 3** 순서로 하고 나머지는 생략합니다.
+시간이 부족하면 **2-1(예선 지도) → 1 → 3** 순서로 하고 나머지는 생략합니다.
 
 ## 기록 (차에서 채워 주세요)
 
