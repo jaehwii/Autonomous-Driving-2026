@@ -20,7 +20,19 @@ import os
 import numpy as np
 import pandas as pd
 
-VESC_GAIN = 4180.0      # speed_to_erpm_gain in vesc.yaml
+def _vesc_gain():
+    '''speed_to_erpm_gain from the car config (was a fixed 4180 here; 11/26: 3100)'''
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src/f1tenth_ros/f1tenth_stack/config/vesc.yaml')
+    try:
+        for line in open(p):
+            if 'speed_to_erpm_gain' in line and ':' in line:
+                return float(line.split(':', 1)[1].split('#')[0])
+    except (OSError, ValueError):
+        pass
+    return float('nan')
+
+
+VESC_GAIN = _vesc_gain()   # speed_to_erpm_gain in vesc.yaml
 
 
 def runs(d):
@@ -77,8 +89,23 @@ def main():
             mb = (d.t >= t1) & (d.t <= t1 + 2.5)
             v_b = float(vfilt[(d.t >= t1 - 0.2) & (d.t <= t1)].median()) if mb.any() else np.nan
             down = ramp_rate(d.t[mb].values, vfilt[mb].values, 0.8 * v_b, 0.2 * v_b) if np.isfinite(v_b) else np.nan
+            # the same from the wall distance (12/01): true speed = -d(front range)/dt, no wheel spin / lock in it.
+            # odom-based values come out too high when the wheels spin (accel) or lock (braking: odom drops first)
+            kw = (ts >= t0 - 0.2) & (ts <= t1 + 2.5) & np.isfinite(front) & (front > 0.3)
+            acc_w = brk_w = np.nan
+            if kw.sum() > 20:
+                from scipy.signal import savgol_filter
+                tw = np.arange(ts[kw][0], ts[kw][-1], 0.025)
+                fw = np.interp(tw, ts[kw], front[kw])
+                vw = -savgol_filter(fw, 11, 2, deriv=1, delta=0.025)
+                ua = tw <= ta1
+                acc_w = ramp_rate(tw[ua], vw[ua], 0.2 * v_cmd, 0.8 * v_cmd)
+                ub = tw >= t1
+                vb_w = float(np.median(vw[(tw >= t1 - 0.2) & (tw <= t1)])) if ((tw >= t1 - 0.2) & (tw <= t1)).any() else np.nan
+                dn = ramp_rate(tw[ub], vw[ub], 0.8 * vb_w, 0.2 * vb_w) if np.isfinite(vb_w) else np.nan
+                brk_w = -dn if np.isfinite(dn) else np.nan
             acc.append(dict(log=os.path.basename(os.path.normpath(ld)).replace('_extracted', ''), cmd=v_cmd,
-                            accel=up, brake=-down if np.isfinite(down) else np.nan))
+                            accel=up, brake=-down if np.isfinite(down) else np.nan, accel_wall=acc_w, brake_wall=brk_w))
             m = (d.t >= t0) & (d.t <= t1)
             vo = d.odom_speed[m].values
             tt = d.t[m].values
@@ -111,13 +138,17 @@ def main():
     if acc:
         da = pd.DataFrame(acc)
         da[['accel', 'brake']] *= r                     # odom -> true speed
-        print('\nacceleration / braking per run [m/s^2, true speed] (mean rate between 20 % and 80 % of the speed):')
+        print('\nacceleration / braking per run [m/s^2, true speed] (mean rate between 20 % and 80 % of the speed);'
+              '\n  *_wall = from the distance to the wall (no wheel slip): trust these; odom-based higher = wheel spin / lock:')
         print(da.round(2).to_string(index=False))
         hi = da[da.cmd >= 4.0]
         src = hi if len(hi) else da
         print(f'-> simulator a_max (configs/task/f1tenth*.yaml sim2real.a_max): acceleration median '
               f'{src.accel.median():.2f}, max {src.accel.max():.2f} m/s^2 | braking median {src.brake.median():.2f}, '
               f'max {src.brake.max():.2f} m/s^2' + ('' if len(hi) else '  (no run commanded >= 4 m/s: may be below the motor limit)'))
+        if da.accel_wall.notna().any():
+            print(f'   from the wall (no slip): acceleration median {src.accel_wall.median():.2f}, max {src.accel_wall.max():.2f} | '
+                  f'braking median {src.brake_wall.median():.2f}, max {src.brake_wall.max():.2f} m/s^2')
 
 
 if __name__ == '__main__':
