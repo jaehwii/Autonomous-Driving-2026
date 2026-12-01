@@ -1,0 +1,1453 @@
+{
+  "status": "complete",
+  "source_report_sha256": "dec9431f138318490311bc3bc4b4169e10497c06d67c1cd4684cadf423667885",
+  "checkpoint_sha256": "5ab0c0fbd8ad0831246e4e331d54c36343c2d28cc80c755ee9f9e65ae7afdec8",
+  "teacher_heading_merge_gate": false,
+  "teacher_episode_limits": false,
+  "teacher_controller": "pure_pursuit",
+  "teacher_lad_off_gain": null,
+  "training_started": false,
+  "runs": [
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 33.549999999999166,
+      "metrics": {
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 505,
+          "speed": 2.405743134540934,
+          "lateral_rms": 0.10179111105226767,
+          "heading_rms": 0.16327499876479892,
+          "steer_weave_rms": 0.1921658562842154,
+          "seconds": 12.625000000000112
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 204,
+          "speed": 3.3406587085141637,
+          "lateral_rms": 0.10104104257169859,
+          "heading_rms": 0.06733318991171759,
+          "steer_weave_rms": 0.11337803363002598,
+          "seconds": 5.100000000000005
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 266,
+          "speed": 4.08614348328302,
+          "lateral_rms": 0.06914043246989406,
+          "heading_rms": 0.07757500232936267,
+          "steer_weave_rms": 0.07614394328734479,
+          "seconds": 6.650000000000027
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 81,
+          "speed": 5.167969307118056,
+          "lateral_rms": 0.10229545391347417,
+          "heading_rms": 0.057062622276379024,
+          "steer_weave_rms": 0.053235805697617135,
+          "seconds": 2.024999999999997
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 286,
+          "speed": 3.362415638730828,
+          "lateral_rms": 0.07582689262162924,
+          "heading_rms": 0.14744122924101433,
+          "steer_weave_rms": 0.22972436379195577,
+          "seconds": 7.150000000000034
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0000.npz"
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 31.44999999999928,
+      "metrics": {
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 478,
+          "speed": 2.5673414541635493,
+          "lateral_rms": 0.08823367839231393,
+          "heading_rms": 0.09757438568102712,
+          "steer_weave_rms": 0.1681874818787413,
+          "seconds": 11.950000000000102
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 183,
+          "speed": 3.695051678305787,
+          "lateral_rms": 0.12150536270087212,
+          "heading_rms": 0.03438672062350324,
+          "steer_weave_rms": 0.10708125418061365,
+          "seconds": 4.5749999999999975
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 244,
+          "speed": 4.536228804379658,
+          "lateral_rms": 0.12737858437954447,
+          "heading_rms": 0.08449242616096525,
+          "steer_weave_rms": 0.03876068729134957,
+          "seconds": 6.100000000000019
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 77,
+          "speed": 5.388783080240122,
+          "lateral_rms": 0.08192233729814628,
+          "heading_rms": 0.04379643204270503,
+          "steer_weave_rms": 0.048280660332065684,
+          "seconds": 1.9249999999999972
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 276,
+          "speed": 3.541288401041762,
+          "lateral_rms": 0.1115018921150267,
+          "heading_rms": 0.140843571411299,
+          "steer_weave_rms": 0.20288007537091918,
+          "seconds": 6.9000000000000306
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0001.npz"
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 37.12499999999896,
+      "metrics": {
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 574,
+          "speed": 2.2845710906131096,
+          "lateral_rms": 0.16846065299538768,
+          "heading_rms": 0.19355609668819218,
+          "steer_weave_rms": 0.17236917221044934,
+          "seconds": 14.350000000000136
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 219,
+          "speed": 3.1319555611027945,
+          "lateral_rms": 0.15387992016468027,
+          "heading_rms": 0.11577995869869953,
+          "steer_weave_rms": 0.14266088609008018,
+          "seconds": 5.47500000000001
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 311,
+          "speed": 3.1844694914049474,
+          "lateral_rms": 0.1578498738684317,
+          "heading_rms": 0.20579521088346592,
+          "steer_weave_rms": 0.2633208260919324,
+          "seconds": 7.775000000000043
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 298,
+          "speed": 3.7447013204268043,
+          "lateral_rms": 0.16906309674563938,
+          "heading_rms": 0.11290913935721263,
+          "steer_weave_rms": 0.07781225977102309,
+          "seconds": 7.450000000000038
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 83,
+          "speed": 5.022702518407025,
+          "lateral_rms": 0.07899821675474013,
+          "heading_rms": 0.052606129382207927,
+          "steer_weave_rms": 0.05601439799394337,
+          "seconds": 2.0749999999999966
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0002.npz"
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 34.949999999999086,
+      "metrics": {
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 533,
+          "speed": 2.3027254929566228,
+          "lateral_rms": 0.0776398496873619,
+          "heading_rms": 0.1182844861416719,
+          "steer_weave_rms": 0.15103524006448973,
+          "seconds": 13.325000000000122
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 204,
+          "speed": 3.3476297469342566,
+          "lateral_rms": 0.13176951698135203,
+          "heading_rms": 0.037691884785852794,
+          "steer_weave_rms": 0.10114264140132459,
+          "seconds": 5.100000000000005
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 308,
+          "speed": 3.1523373905157848,
+          "lateral_rms": 0.11981613432069628,
+          "heading_rms": 0.15519658520877802,
+          "steer_weave_rms": 0.257425450801709,
+          "seconds": 7.700000000000042
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 271,
+          "speed": 4.105000145573726,
+          "lateral_rms": 0.1319675370064144,
+          "heading_rms": 0.08143517017991196,
+          "steer_weave_rms": 0.05270355742109664,
+          "seconds": 6.775000000000029
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 82,
+          "speed": 5.034637841912086,
+          "lateral_rms": 0.0956095499734978,
+          "heading_rms": 0.055152732003201685,
+          "steer_weave_rms": 0.06199380868902702,
+          "seconds": 2.0499999999999967
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0003.npz"
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 33.399999999999174,
+      "metrics": {
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 498,
+          "speed": 2.414835469811026,
+          "lateral_rms": 0.09536627482956427,
+          "heading_rms": 0.1502959990348644,
+          "steer_weave_rms": 0.18886792771599747,
+          "seconds": 12.45000000000011
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 202,
+          "speed": 3.342190224786122,
+          "lateral_rms": 0.10538765650660151,
+          "heading_rms": 0.07061206943572386,
+          "steer_weave_rms": 0.11397553815584106,
+          "seconds": 5.050000000000004
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 265,
+          "speed": 4.104343363400507,
+          "lateral_rms": 0.06100988754360694,
+          "heading_rms": 0.07423802736825459,
+          "steer_weave_rms": 0.07119005513384861,
+          "seconds": 6.625000000000027
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 81,
+          "speed": 5.127897162420544,
+          "lateral_rms": 0.11075635882569239,
+          "heading_rms": 0.06266554185532314,
+          "steer_weave_rms": 0.053645788038997735,
+          "seconds": 2.024999999999997
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 290,
+          "speed": 3.363709187088104,
+          "lateral_rms": 0.07562563045691503,
+          "heading_rms": 0.13879746079013447,
+          "steer_weave_rms": 0.22488626027038502,
+          "seconds": 7.2500000000000355
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0004.npz"
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 31.524999999999277,
+      "metrics": {
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 478,
+          "speed": 2.5683048267328545,
+          "lateral_rms": 0.09047173965884957,
+          "heading_rms": 0.10371480767671787,
+          "steer_weave_rms": 0.16259993628116992,
+          "seconds": 11.950000000000102
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 187,
+          "speed": 3.6727754490607727,
+          "lateral_rms": 0.1362985923569733,
+          "heading_rms": 0.03634689626017043,
+          "steer_weave_rms": 0.09996436443707393,
+          "seconds": 4.674999999999999
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 242,
+          "speed": 4.547108480838182,
+          "lateral_rms": 0.12879527620061695,
+          "heading_rms": 0.08839459089567465,
+          "steer_weave_rms": 0.036941296436162195,
+          "seconds": 6.0500000000000185
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 78,
+          "speed": 5.331020680497172,
+          "lateral_rms": 0.0880483900237116,
+          "heading_rms": 0.04673334432564391,
+          "steer_weave_rms": 0.04911176975836833,
+          "seconds": 1.949999999999997
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 276,
+          "speed": 3.5222995299312903,
+          "lateral_rms": 0.12182404345056752,
+          "heading_rms": 0.1292827866715784,
+          "steer_weave_rms": 0.18776291778476156,
+          "seconds": 6.9000000000000306
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0005.npz"
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 37.12499999999896,
+      "metrics": {
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 576,
+          "speed": 2.2863167531255817,
+          "lateral_rms": 0.17096007601992888,
+          "heading_rms": 0.19796135138936682,
+          "steer_weave_rms": 0.1737511779885145,
+          "seconds": 14.400000000000137
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 218,
+          "speed": 3.137930267806043,
+          "lateral_rms": 0.15270096026170532,
+          "heading_rms": 0.11631479174024965,
+          "steer_weave_rms": 0.14324990695980694,
+          "seconds": 5.45000000000001
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 312,
+          "speed": 3.1836020336223054,
+          "lateral_rms": 0.15672306283369883,
+          "heading_rms": 0.2061368359454225,
+          "steer_weave_rms": 0.2623657109676649,
+          "seconds": 7.800000000000043
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 296,
+          "speed": 3.7553167082427117,
+          "lateral_rms": 0.16802166085980147,
+          "heading_rms": 0.11204718107160423,
+          "steer_weave_rms": 0.07833499999768095,
+          "seconds": 7.400000000000038
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 83,
+          "speed": 5.011749698287619,
+          "lateral_rms": 0.07949911795526748,
+          "heading_rms": 0.0554535810686963,
+          "steer_weave_rms": 0.05615059472121897,
+          "seconds": 2.0749999999999966
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0006.npz"
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 34.92499999999909,
+      "metrics": {
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 534,
+          "speed": 2.3074727902505856,
+          "lateral_rms": 0.08030979153731392,
+          "heading_rms": 0.12170656145311669,
+          "steer_weave_rms": 0.14595264784107295,
+          "seconds": 13.350000000000122
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 203,
+          "speed": 3.3399956981960988,
+          "lateral_rms": 0.14006477943889206,
+          "heading_rms": 0.04120735772891445,
+          "steer_weave_rms": 0.09985995250630346,
+          "seconds": 5.075000000000005
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 308,
+          "speed": 3.1522074975677206,
+          "lateral_rms": 0.12685034549438778,
+          "heading_rms": 0.13592667198476427,
+          "steer_weave_rms": 0.23706127124510262,
+          "seconds": 7.700000000000042
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 271,
+          "speed": 4.1121737949507216,
+          "lateral_rms": 0.1331318853699223,
+          "heading_rms": 0.08468208253526842,
+          "steer_weave_rms": 0.05223191458185732,
+          "seconds": 6.775000000000029
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 81,
+          "speed": 5.040197473703329,
+          "lateral_rms": 0.09897424389705432,
+          "heading_rms": 0.05744727188643072,
+          "steer_weave_rms": 0.06211288651715633,
+          "seconds": 2.024999999999997
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0007.npz"
+    },
+    {
+      "source": "Course2025_rev_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 33.17499999999919,
+      "metrics": {
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 110,
+          "speed": 3.6282292234870113,
+          "lateral_rms": 0.2194750157371641,
+          "heading_rms": 0.1169173882215715,
+          "steer_weave_rms": 0.1189797663229709,
+          "seconds": 2.7499999999999942
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 338,
+          "speed": 4.108559313491996,
+          "lateral_rms": 0.09039099275928804,
+          "heading_rms": 0.06720580247094549,
+          "steer_weave_rms": 0.042556123481024756,
+          "seconds": 8.450000000000053
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 254,
+          "speed": 3.372824839179572,
+          "lateral_rms": 0.05972592069609176,
+          "heading_rms": 0.12614366268642627,
+          "steer_weave_rms": 0.23228730108703036,
+          "seconds": 6.350000000000023
+        },
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 467,
+          "speed": 2.6124715161859027,
+          "lateral_rms": 0.07062675670655309,
+          "heading_rms": 0.12979004945387324,
+          "steer_weave_rms": 0.1712689503076722,
+          "seconds": 11.675000000000098
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 158,
+          "speed": 3.6132340477532647,
+          "lateral_rms": 0.10633082547182791,
+          "heading_rms": 0.05213939851989477,
+          "steer_weave_rms": 0.08391018540104066,
+          "seconds": 3.94999999999999
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2726,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0008.npz"
+    },
+    {
+      "source": "Course2025_rev_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 32.499999999999226,
+      "metrics": {
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 109,
+          "speed": 3.6897316966757066,
+          "lateral_rms": 0.2239640363397631,
+          "heading_rms": 0.12895840823435137,
+          "steer_weave_rms": 0.10916085401478129,
+          "seconds": 2.7249999999999943
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 338,
+          "speed": 4.182174513567497,
+          "lateral_rms": 0.1468135473571009,
+          "heading_rms": 0.07478177281344132,
+          "steer_weave_rms": 0.03070975472135802,
+          "seconds": 8.450000000000053
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 239,
+          "speed": 3.57960780119778,
+          "lateral_rms": 0.07332163862831924,
+          "heading_rms": 0.09578009373354568,
+          "steer_weave_rms": 0.2001279520667687,
+          "seconds": 5.975000000000017
+        },
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 462,
+          "speed": 2.6787490494122714,
+          "lateral_rms": 0.0721420885707159,
+          "heading_rms": 0.10921135760715939,
+          "steer_weave_rms": 0.16610451581923782,
+          "seconds": 11.550000000000097
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 152,
+          "speed": 3.6955938167670896,
+          "lateral_rms": 0.14671272995245238,
+          "heading_rms": 0.06007013655008518,
+          "steer_weave_rms": 0.0947630737368472,
+          "seconds": 3.7999999999999905
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2726,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0009.npz"
+    },
+    {
+      "source": "Course2025_rev_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 36.79999999999898,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 393,
+          "speed": 3.612557686215757,
+          "lateral_rms": 0.15934382912292622,
+          "heading_rms": 0.11106150132376491,
+          "steer_weave_rms": 0.07624799860186807,
+          "seconds": 9.825000000000072
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 73,
+          "speed": 5.395457813049754,
+          "lateral_rms": 0.10727703894682701,
+          "heading_rms": 0.07109087378095331,
+          "steer_weave_rms": 0.03613444672572872,
+          "seconds": 1.8249999999999975
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 263,
+          "speed": 3.2844912839729226,
+          "lateral_rms": 0.11878353365200164,
+          "heading_rms": 0.17929424187322002,
+          "steer_weave_rms": 0.2538582597719624,
+          "seconds": 6.575000000000026
+        },
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 563,
+          "speed": 2.4152621486625976,
+          "lateral_rms": 0.21286266097790918,
+          "heading_rms": 0.2077229635213242,
+          "steer_weave_rms": 0.1806488054944742,
+          "seconds": 14.075000000000133
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 180,
+          "speed": 3.2681888166059134,
+          "lateral_rms": 0.23964427958061196,
+          "heading_rms": 0.19445903725311703,
+          "steer_weave_rms": 0.16668025955919183,
+          "seconds": 4.4999999999999964
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2726,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0010.npz"
+    },
+    {
+      "source": "Course2025_rev_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 35.57499999999905,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 394,
+          "speed": 3.5748177188744896,
+          "lateral_rms": 0.1645789834729036,
+          "heading_rms": 0.10237036056497922,
+          "steer_weave_rms": 0.0609829428253501,
+          "seconds": 9.850000000000072
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 72,
+          "speed": 5.460408148453863,
+          "lateral_rms": 0.12270174735117081,
+          "heading_rms": 0.05117825042463809,
+          "steer_weave_rms": 0.035630757999604155,
+          "seconds": 1.7999999999999976
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 268,
+          "speed": 3.1831697032366093,
+          "lateral_rms": 0.08009063857726738,
+          "heading_rms": 0.10613395867802354,
+          "steer_weave_rms": 0.25003546696771484,
+          "seconds": 6.700000000000028
+        },
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 520,
+          "speed": 2.3816992081457884,
+          "lateral_rms": 0.09248697377847406,
+          "heading_rms": 0.12459913754126178,
+          "steer_weave_rms": 0.1595386917053704,
+          "seconds": 13.000000000000117
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 169,
+          "speed": 3.4178120205923843,
+          "lateral_rms": 0.16068121134386837,
+          "heading_rms": 0.0803735557288902,
+          "steer_weave_rms": 0.10917837522641682,
+          "seconds": 4.2249999999999925
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2726,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0011.npz"
+    },
+    {
+      "source": "Course2025_rev_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 33.199999999999186,
+      "metrics": {
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 106,
+          "speed": 3.576617683107444,
+          "lateral_rms": 0.22254891421995912,
+          "heading_rms": 0.12114864106693718,
+          "steer_weave_rms": 0.12195155792886209,
+          "seconds": 2.6499999999999946
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 345,
+          "speed": 4.095316433515854,
+          "lateral_rms": 0.09647857951910283,
+          "heading_rms": 0.07636078352797841,
+          "steer_weave_rms": 0.05001653599054267,
+          "seconds": 8.625000000000055
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 253,
+          "speed": 3.3690399367831474,
+          "lateral_rms": 0.05940837770707612,
+          "heading_rms": 0.12749133161773896,
+          "steer_weave_rms": 0.2357427521206445,
+          "seconds": 6.325000000000022
+        },
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 469,
+          "speed": 2.6222046771121974,
+          "lateral_rms": 0.06961333857936698,
+          "heading_rms": 0.12492682846193541,
+          "steer_weave_rms": 0.16615766095354634,
+          "seconds": 11.7250000000001
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 155,
+          "speed": 3.6314356186830756,
+          "lateral_rms": 0.09239246599167301,
+          "heading_rms": 0.05409383120371427,
+          "steer_weave_rms": 0.08902468049382681,
+          "seconds": 3.8749999999999902
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2726,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0012.npz"
+    },
+    {
+      "source": "Course2025_rev_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 32.44999999999923,
+      "metrics": {
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 105,
+          "speed": 3.6401991771628244,
+          "lateral_rms": 0.2294840430868438,
+          "heading_rms": 0.13225044247027518,
+          "steer_weave_rms": 0.11198905699701675,
+          "seconds": 2.6249999999999947
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 342,
+          "speed": 4.18570700652675,
+          "lateral_rms": 0.14209640009841315,
+          "heading_rms": 0.07546970904842465,
+          "steer_weave_rms": 0.03131433136196761,
+          "seconds": 8.550000000000054
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 239,
+          "speed": 3.5834280698816614,
+          "lateral_rms": 0.06800073355261267,
+          "heading_rms": 0.08762847761758566,
+          "steer_weave_rms": 0.1964188939807867,
+          "seconds": 5.975000000000017
+        },
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 455,
+          "speed": 2.6705899800717634,
+          "lateral_rms": 0.07069437681002282,
+          "heading_rms": 0.10830476889809722,
+          "steer_weave_rms": 0.16939390741969293,
+          "seconds": 11.375000000000094
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 157,
+          "speed": 3.701388653039306,
+          "lateral_rms": 0.13669392516108328,
+          "heading_rms": 0.0664346497149876,
+          "steer_weave_rms": 0.10182475623327045,
+          "seconds": 3.92499999999999
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2726,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0013.npz"
+    },
+    {
+      "source": "Course2025_rev_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 36.84999999999898,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 397,
+          "speed": 3.588783319720351,
+          "lateral_rms": 0.16364004716888225,
+          "heading_rms": 0.11401021177181904,
+          "steer_weave_rms": 0.07786984393156428,
+          "seconds": 9.925000000000074
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 70,
+          "speed": 5.450544790823426,
+          "lateral_rms": 0.0943709393110184,
+          "heading_rms": 0.061988456371964346,
+          "steer_weave_rms": 0.03388259626742303,
+          "seconds": 1.7499999999999978
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 261,
+          "speed": 3.2863857592067087,
+          "lateral_rms": 0.12696226692536886,
+          "heading_rms": 0.17850701767571156,
+          "steer_weave_rms": 0.25025321582086396,
+          "seconds": 6.525000000000025
+        },
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 567,
+          "speed": 2.4276148517475575,
+          "lateral_rms": 0.21058008789469104,
+          "heading_rms": 0.2118896897964167,
+          "steer_weave_rms": 0.18499594894081642,
+          "seconds": 14.175000000000134
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 179,
+          "speed": 3.279139187905199,
+          "lateral_rms": 0.23501546197612705,
+          "heading_rms": 0.19063190674716798,
+          "steer_weave_rms": 0.1632580696459691,
+          "seconds": 4.474999999999996
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2726,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0014.npz"
+    },
+    {
+      "source": "Course2025_rev_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 35.57499999999905,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 397,
+          "speed": 3.5738168879806618,
+          "lateral_rms": 0.16038707189680346,
+          "heading_rms": 0.10335464249457568,
+          "steer_weave_rms": 0.06177775010191526,
+          "seconds": 9.925000000000074
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 70,
+          "speed": 5.435640511547401,
+          "lateral_rms": 0.12428354493534452,
+          "heading_rms": 0.05072202711771841,
+          "steer_weave_rms": 0.03634955571902042,
+          "seconds": 1.7499999999999978
+        },
+        "entry": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 266,
+          "speed": 3.1894598165203716,
+          "lateral_rms": 0.07658773310901142,
+          "heading_rms": 0.09913805614954899,
+          "steer_weave_rms": 0.24751989976224123,
+          "seconds": 6.650000000000027
+        },
+        "hairpin": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 522,
+          "speed": 2.381778805536889,
+          "lateral_rms": 0.09206013414803836,
+          "heading_rms": 0.12283999676795443,
+          "steer_weave_rms": 0.16078691261661276,
+          "seconds": 13.050000000000118
+        },
+        "exit": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 168,
+          "speed": 3.430674962207047,
+          "lateral_rms": 0.15564817875900833,
+          "heading_rms": 0.08193712878512263,
+          "steer_weave_rms": 0.11258859556105365,
+          "seconds": 4.199999999999992
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2726,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0015.npz"
+    },
+    {
+      "source": "Oschersleben_rev.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 93.90000000000423,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 2002,
+          "speed": 4.473507328684712,
+          "lateral_rms": 0.1376804510456342,
+          "heading_rms": 0.08330391884195895,
+          "steer_weave_rms": 0.04705001180808102,
+          "seconds": 50.04999999999823
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1754,
+          "speed": 6.491340726366959,
+          "lateral_rms": 0.09785991692590751,
+          "heading_rms": 0.04343087568186623,
+          "steer_weave_rms": 0.016334692751642826,
+          "seconds": 43.84999999999858
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 12625,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.35777087639996635,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0016.npz"
+    },
+    {
+      "source": "Oschersleben_rev.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 89.10000000000313,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1899,
+          "speed": 4.7414915896374525,
+          "lateral_rms": 0.16306414581779205,
+          "heading_rms": 0.08502352757567513,
+          "steer_weave_rms": 0.043358047708639734,
+          "seconds": 47.474999999998374
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1665,
+          "speed": 6.866741122822268,
+          "lateral_rms": 0.11585133019355372,
+          "heading_rms": 0.04150463670270089,
+          "steer_weave_rms": 0.014494180049383257,
+          "seconds": 41.62499999999871
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 12625,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.35777087639996635,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0017.npz"
+    },
+    {
+      "source": "Oschersleben_rev.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 103.9000000000065,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 2281,
+          "speed": 3.992387059756376,
+          "lateral_rms": 0.22562826433903307,
+          "heading_rms": 0.10475938552379263,
+          "steer_weave_rms": 0.048792015987124876,
+          "seconds": 57.02499999999783
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1875,
+          "speed": 6.10034329673555,
+          "lateral_rms": 0.1405914076944181,
+          "heading_rms": 0.06683519542642094,
+          "steer_weave_rms": 0.023352212893345957,
+          "seconds": 46.87499999999841
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 12625,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.35777087639996635,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0018.npz"
+    },
+    {
+      "source": "Oschersleben_rev.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 95.40000000000457,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 2099,
+          "speed": 4.303242277835133,
+          "lateral_rms": 0.15288073406462943,
+          "heading_rms": 0.08178884527544077,
+          "steer_weave_rms": 0.04497901141588295,
+          "seconds": 52.47499999999809
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1717,
+          "speed": 6.642065429613623,
+          "lateral_rms": 0.12727525558083752,
+          "heading_rms": 0.043153677804994336,
+          "steer_weave_rms": 0.019320813042616063,
+          "seconds": 42.92499999999863
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 12625,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.35777087639996635,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0019.npz"
+    },
+    {
+      "source": "Oschersleben_rev.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 95.92500000000469,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 2515,
+          "speed": 4.680814995516911,
+          "lateral_rms": 0.12555233919119727,
+          "heading_rms": 0.0880625006457615,
+          "steer_weave_rms": 0.044833152444704844,
+          "seconds": 62.8749999999975
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1322,
+          "speed": 6.4712118947355135,
+          "lateral_rms": 0.11222019529214869,
+          "heading_rms": 0.05145260284338286,
+          "steer_weave_rms": 0.018194711926859907,
+          "seconds": 33.049999999999194
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 12625,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.35777087639996635,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0020.npz"
+    },
+    {
+      "source": "Oschersleben_rev.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 90.7250000000035,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 2418,
+          "speed": 4.9030864277731805,
+          "lateral_rms": 0.15571406441437224,
+          "heading_rms": 0.08327117794783256,
+          "steer_weave_rms": 0.039362723343014536,
+          "seconds": 60.44999999999764
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1211,
+          "speed": 7.075536087641666,
+          "lateral_rms": 0.08278560615071179,
+          "heading_rms": 0.030623559690689143,
+          "steer_weave_rms": 0.015052042702569345,
+          "seconds": 30.27499999999935
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 12625,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.35777087639996635,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0021.npz"
+    },
+    {
+      "source": "Oschersleben_rev.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 104.65000000000667,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 2819,
+          "speed": 4.2468104936492965,
+          "lateral_rms": 0.20769930932480557,
+          "heading_rms": 0.10183400517037845,
+          "steer_weave_rms": 0.04613491022069563,
+          "seconds": 70.4749999999989
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1367,
+          "speed": 6.260616527805226,
+          "lateral_rms": 0.14620042632917005,
+          "heading_rms": 0.06423029812800263,
+          "steer_weave_rms": 0.020869144136670893,
+          "seconds": 34.17499999999913
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 12625,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.35777087639996635,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0022.npz"
+    },
+    {
+      "source": "Oschersleben_rev.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 98.37500000000524,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 2681,
+          "speed": 4.424968868604648,
+          "lateral_rms": 0.1487615818134042,
+          "heading_rms": 0.07643360771332244,
+          "steer_weave_rms": 0.040766141123411835,
+          "seconds": 67.02499999999812
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1254,
+          "speed": 6.827521703737104,
+          "lateral_rms": 0.08518475918530682,
+          "heading_rms": 0.03243813755366799,
+          "steer_weave_rms": 0.020919224052547005,
+          "seconds": 31.349999999999287
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 12625,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.35777087639996635,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/paired_seed7_traces/0023.npz"
+    }
+  ],
+  "qualification": "Known training-map closed-loop diagnostic. Frozen actor and privileged teacher; not trained improvement or broad qualification."
+}

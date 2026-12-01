@@ -1,0 +1,118 @@
+{
+  "status": "complete_not_applied",
+  "training_started": false,
+  "optimizer_source_sha256": "da6aba0b0a33a4dcdeb03d43d274f5b7e874478f3f774a31b325dadf15ca5084",
+  "line_fit": "least_squares",
+  "blend_length_m": 4.0,
+  "qualification": "Known-map local straightening trial. New speed plan uses the same 6.0m/s\u00b2 assumption. No training or reference promotion.",
+  "tracks": [
+    {
+      "source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_hall/Course2025_s57_w3025.npz",
+      "source_sha256": "473acb1ec1a6c45fddb2737fde0d5f5a3495cdd2e0bea54abb3fe0019abc4a72",
+      "candidates": {
+        "straight_1p0": {
+          "path": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/straight_reference_1201/pilot_v3/Course2025_s57_w3025/straight_1p0/track.npz",
+          "sha256": "0731c69d1881543c8161eaebebc5e2c19fe39c075e70a311b7631159b610a37e",
+          "eligible_for_closed_loop_review": true,
+          "static": {
+            "sampled_poses": 2689,
+            "body_samples_per_pose": 144,
+            "poses_touching_occupied_samples": 0,
+            "minimum_body_grid_clearance_m": 0.32,
+            "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+          },
+          "changes": [
+            {
+              "sector_id": 0,
+              "source": {
+                "chord_m": 5.698300823119782,
+                "path_m": 5.698855475411178,
+                "excess_m": 0.0005546522913961738,
+                "max_chord_offset_m": 0.018313895570043592,
+                "rms_chord_offset_m": 0.00976692544700012,
+                "forward": true
+              },
+              "candidate": {
+                "chord_m": 5.698300823119782,
+                "path_m": 5.698647236016138,
+                "excess_m": 0.0003464128963566182,
+                "max_chord_offset_m": 0.015205495437304317,
+                "rms_chord_offset_m": 0.0063627790708163726,
+                "forward": true
+              },
+              "accepted": true,
+              "static": {
+                "sampled_poses": 2689,
+                "body_samples_per_pose": 144,
+                "poses_touching_occupied_samples": 0,
+                "minimum_body_grid_clearance_m": 0.32,
+                "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+              },
+              "source_local_geometric_steer_rad": 0.020766330757097707,
+              "candidate_local_geometric_steer_rad": 0.022513727808569882
+            },
+            {
+              "sector_id": 1,
+              "source": {
+                "chord_m": 3.780183741434743,
+                "path_m": 3.799237010013785,
+                "excess_m": 0.019053268579042104,
+                "max_chord_offset_m": 0.15720054025515268,
+                "rms_chord_offset_m": 0.11645024677656755,
+                "forward": true
+              },
+              "candidate": {
+                "chord_m": 3.780183741434743,
+                "path_m": 3.797481760732062,
+                "excess_m": 0.01729801929731911,
+                "max_chord_offset_m": 0.11015661848110957,
+                "rms_chord_offset_m": 0.09313740205164998,
+                "forward": true
+              },
+              "accepted": true,
+              "static": {
+                "sampled_poses": 2689,
+                "body_samples_per_pose": 144,
+                "poses_touching_occupied_samples": 0,
+                "minimum_body_grid_clearance_m": 0.32,
+                "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+              },
+              "source_local_geometric_steer_rad": 0.05447207990089832,
+              "candidate_local_geometric_steer_rad": 0.10002062562523423
+            }
+          ],
+          "model_lap_time_s": 13.700943464141242,
+          "source_model_lap_time_s": 13.701272803617407
+        }
+      },
+      "limits": {
+        "v_min": 0.5,
+        "v_max": 8.0,
+        "a_lat": 6.0,
+        "a_acc": 2.9,
+        "a_brake": 3.7
+      },
+      "straight_sectors": [
+        {
+          "id": 0,
+          "start_m": 3.896957683313421,
+          "length_m": 5.795475529030216
+        },
+        {
+          "id": 1,
+          "start_m": 16.287284676412504,
+          "length_m": 3.896957683313421
+        }
+      ],
+      "fixed_centerline_length_m": 56.655769395864354,
+      "source_static": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      }
+    }
+  ],
+  "parent_report_sha256": "4f71ea7ad74f3f3f135f29f2eb8f716057f52397496d00c55bd22a859776f5b9"
+}

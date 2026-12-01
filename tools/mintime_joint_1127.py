@@ -36,7 +36,7 @@ def tensor(x):
 
 class JointProblem:
     def __init__(self, center, normals, lower, upper, limits, arrays=None,
-                 samples=3, clearance=.03, reserve=.98, constraint_factor=1):
+                 samples=3, clearance=.03, reserve=.98, constraint_factor=1, straight_spec=None):
         self.center, self.normals = center, normals
         self.lower, self.upper, self.limits = lower, upper, limits
         self.n, self.samples = len(center), samples
@@ -59,6 +59,15 @@ class JointProblem:
                                    bc_type='periodic',k=5)
         self.basis=basis
         self.matrices = [tensor(basis(self.eval_u, nu=d)) for d in range(4)]
+        self.straight_spec=straight_spec
+        if straight_spec is not None:
+            _,indices=cKDTree(straight_spec['center']).query(basis(self.eval_u)@center)
+            # Constrain a slightly wider support when solving, so samples just
+            # beyond a core boundary cannot hide an interpolated curvature peak.
+            # The independent reserve=1 audit checks the advertised core itself.
+            mask=straight_spec.get('constraint_mask',straight_spec['mask']) if reserve<1 else straight_spec['mask']
+            self.straight_active=torch.as_tensor(mask[indices])
+            self.constraint_names.append('straight_core_curvature')
         direction = self.matrices[1] @ tensor(center)
         self.reference_norm=torch.sqrt((direction*direction).sum(1))
         self.reference_direction = direction / self.reference_norm[:,None]
@@ -134,6 +143,9 @@ class JointProblem:
         if self.arrays is not None:
             body_reserve=.015 if self.reserve<1 else 0.
             constraints.append((self.body_clearance(p,tangent)-self.clearance-body_reserve)/.1)
+        if self.straight_spec is not None:
+            constraints.append(torch.where(self.straight_active,
+                1-(k/self.straight_spec['limit'])**2,torch.ones_like(k)))
         return dt.sum(), torch.cat(constraints)
 
     def solve(self, initial_offset, maxiter=120, fixed=False,initial_q=None):
@@ -235,7 +247,7 @@ class JointProblem:
 
     def dense_audit(self,z,factor=6):
         dense = JointProblem(self.center,self.normals,self.lower,self.upper,self.limits,
-                             self.arrays,self.eval_samples*factor,self.clearance,reserve=1.)
+                             self.arrays,self.eval_samples*factor,self.clearance,reserve=1.,straight_spec=self.straight_spec)
         q = np.interp(dense.u,np.r_[self.u,self.n],np.r_[z[self.n:],z[self.n]])
         zz = np.r_[z[:self.n],q]
         with torch.no_grad():
@@ -309,11 +321,17 @@ def main():
     p.add_argument('--max-source-time-ratio',type=float,default=2.,help='Gross solver-quality screen only: reject a feasible iterate taking over this multiple of the stored line\'s legacy planned lap time; closed-loop pace still decides adoption')
     p.add_argument('--constraint-reserve',type=float,default=.95)
     p.add_argument('--warmstart',help='Previous candidate with exactly matched original map and geometry/speed knots')
+    p.add_argument('--initial-reference',help='Isolated raceline copy used only as a geometric/speed initialization; same nominal map required')
+    p.add_argument('--straight-core-curvature',type=float,help='Optional near-zero curvature bound on fixed nominal straight cores; corners and their connecting regions remain time-optimized')
     p.add_argument('--starts',nargs='+',choices=['stored_geometry_control','joint_from_stored','joint_from_center','joint_warmstart'],
                    default=['stored_geometry_control','joint_from_stored','joint_from_center'])
     args=p.parse_args();os.chdir(SRC)
     if not 0<args.constraint_reserve<1 or not args.a_lat>0 or args.max_source_time_ratio<=1:
         raise ValueError('Invalid planning bounds')
+    if args.straight_core_curvature is not None and not 0<args.straight_core_curvature<=.04:
+        raise ValueError('Expected a positive straight-core bound <=.04/m')
+    if args.initial_reference and (len(args.tracks)!=1 or args.warmstart):
+        raise ValueError('Initial reference needs one track and no checkpoint warmstart')
     dest=Path(args.output_dir).resolve()
     if (SRC/'installation') in dest.parents:raise ValueError('Offline results only')
     dest.mkdir(parents=True,exist_ok=False)
@@ -368,10 +386,35 @@ def main():
         source_plan_speed=speed_profile(source_xy,limits['v_min'],limits['v_max'],
                                         limits['a_lat'],limits['a_acc'],limits['a_brake'])
         source_legacy_plan_time=float(lap_time(source_xy,source_plan_speed))
-        problem=JointProblem(c,normal,lo,hi,limits,arrays,args.samples,clearance,reserve=args.constraint_reserve,constraint_factor=args.constraint_factor)
+        straight_spec=None
+        if args.straight_core_curvature is not None:
+            from prepare_straight_references_1201 import cyclic_runs
+            from utils.raceline import curvature_smooth
+            sc,sc_length=resample_closed(nominal_center,.1);sc_ds=sc_length/len(sc)
+            mask=np.zeros(len(sc),bool)
+            for indices in cyclic_runs(np.abs(curvature_smooth(sc))<.04):
+                if len(indices)*sc_ds<3.:continue
+                trim=max(1,int(np.ceil(.75/sc_ds)))
+                if len(indices)>2*trim:mask[indices[trim:-trim]]=True
+            if not mask.any():raise ValueError('No fixed nominal straight cores on this track')
+            guarded=mask|np.roll(mask,1)|np.roll(mask,-1)
+            straight_spec=dict(center=sc,mask=mask,constraint_mask=guarded,limit=args.straight_core_curvature)
+        problem=JointProblem(c,normal,lo,hi,limits,arrays,args.samples,clearance,reserve=args.constraint_reserve,constraint_factor=args.constraint_factor,straight_spec=straight_spec)
         _,idx=cKDTree(arrays['raceline']).query(c)
         initial=((arrays['raceline'][idx]-c)*normal).sum(1)
         warm_offset=warm_q=None
+        initial_q=None
+        if args.initial_reference:
+            with np.load(args.initial_reference,allow_pickle=False) as z:
+                for key in ('centerline','occupancy','origin','resolution'):
+                    assert np.array_equal(z[key],arrays[key]),'Initial reference map mismatch'
+                initial_xy=z['raceline'].astype(float)
+                _,ix=cKDTree(initial_xy).query(c)
+                initial=((initial_xy[ix]-c)*normal).sum(1)
+                points=problem.basis(problem.u)@(c+initial[:,None]*normal)
+                _,ix=cKDTree(initial_xy).query(points)
+                v=z['joint_speed'] if 'joint_speed' in z else speed_profile(initial_xy,.5,8.,args.a_lat,2.9,3.7)
+                initial_q=np.asarray(v)[ix]**2
         if args.warmstart:
             with np.load(args.warmstart,allow_pickle=False) as z:
                 assert np.array_equal(z['centerline'],arrays['centerline']) and np.array_equal(z['occupancy'],arrays['occupancy']),'Warmstart source map mismatch'
@@ -383,6 +426,10 @@ def main():
                  requested_body_clearance_m=clearance,source_static_audit=source_static,
                  max_source_time_ratio=args.max_source_time_ratio,
                  coordinate_anchor=args.anchor,
+                 straight_core_curvature_limit=args.straight_core_curvature,
+                 straight_core_constraint_points=int(problem.straight_active.sum()) if straight_spec is not None else 0,
+                 straight_core_guard_m=sc_ds if straight_spec is not None else 0.,
+                 initial_reference_sha256=hashlib.sha256(Path(args.initial_reference).read_bytes()).hexdigest() if args.initial_reference else None,
                  constraint_reserve=args.constraint_reserve,
                  geometry_knots=len(c),speed_knots=problem.m,constraint_points=problem.eval_m,
                  effective_geometry_spacing_m=spacing)
@@ -394,7 +441,7 @@ def main():
                                   ('joint_warmstart',warm_offset,False)]:
             if name not in args.starts:continue
             z,info=problem.solve(offset,maxiter=args.maxiter,fixed=fixed,
-                                 initial_q=warm_q if name=='joint_warmstart' else None)
+                                 initial_q=warm_q if name=='joint_warmstart' else initial_q if name=='joint_from_stored' else None)
             audit,xy,q,k=problem.dense_audit(z)
             xy,q,k,export_audit=problem.uniform_export(z)
             info['dense_audit']=audit

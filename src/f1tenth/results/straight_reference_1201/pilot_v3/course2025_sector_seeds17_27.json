@@ -1,0 +1,1221 @@
+{
+  "status": "complete",
+  "training_started": false,
+  "comparisons": [
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "controller": "policy",
+      "mode": "eval",
+      "source_completed": 2,
+      "candidate_completed": 2,
+      "paired_completed_runs": 2,
+      "paired_two_lap_delta_s": 0.01249999999999929,
+      "straight_pass_pairs": [
+        {
+          "seed": 17,
+          "sector_id": 0,
+          "cycle": 1,
+          "candidate_minus_source_s": -0.0012386711483136637,
+          "source_seconds": 1.1045179843067174,
+          "candidate_seconds": 1.1032793131584038,
+          "source_speed_mps": 5.2520758345951295,
+          "candidate_speed_mps": 5.240964644623826,
+          "source_steer_rms_rad": 0.03071728801773267,
+          "candidate_steer_rms_rad": 0.031790336113023135
+        },
+        {
+          "seed": 17,
+          "sector_id": 0,
+          "cycle": 2,
+          "candidate_minus_source_s": -0.014759363400607128,
+          "source_seconds": 1.1268756611279294,
+          "candidate_seconds": 1.1121162977273222,
+          "source_speed_mps": 5.1567813921368995,
+          "candidate_speed_mps": 5.221522027157456,
+          "source_steer_rms_rad": 0.03380654411310221,
+          "candidate_steer_rms_rad": 0.029278648544735303
+        },
+        {
+          "seed": 17,
+          "sector_id": 1,
+          "cycle": 1,
+          "candidate_minus_source_s": -0.008382546644396527,
+          "source_seconds": 0.9145515088688381,
+          "candidate_seconds": 0.9061689622244415,
+          "source_speed_mps": 4.269308772964198,
+          "candidate_speed_mps": 4.306182938154602,
+          "source_steer_rms_rad": 0.05373475231553233,
+          "candidate_steer_rms_rad": 0.05735455210042625
+        },
+        {
+          "seed": 17,
+          "sector_id": 1,
+          "cycle": 2,
+          "candidate_minus_source_s": 0.010868411048253535,
+          "source_seconds": 0.8745548983641243,
+          "candidate_seconds": 0.8854233094123778,
+          "source_speed_mps": 4.476978823129452,
+          "candidate_speed_mps": 4.413821613494672,
+          "source_steer_rms_rad": 0.04824907252317463,
+          "candidate_steer_rms_rad": 0.05407457924298522
+        },
+        {
+          "seed": 27,
+          "sector_id": 0,
+          "cycle": 1,
+          "candidate_minus_source_s": 0.003817146213139111,
+          "source_seconds": 1.099451876398474,
+          "candidate_seconds": 1.103269022611613,
+          "source_speed_mps": 5.279091206572335,
+          "candidate_speed_mps": 5.262678992598706,
+          "source_steer_rms_rad": 0.03477411428764724,
+          "candidate_steer_rms_rad": 0.032358432421594314
+        },
+        {
+          "seed": 27,
+          "sector_id": 0,
+          "cycle": 2,
+          "candidate_minus_source_s": -0.0061258399825447896,
+          "source_seconds": 1.0726362174917092,
+          "candidate_seconds": 1.0665103775091644,
+          "source_speed_mps": 5.4016843033811,
+          "candidate_speed_mps": 5.432188686486797,
+          "source_steer_rms_rad": 0.028524248756795708,
+          "candidate_steer_rms_rad": 0.024740964430792056
+        },
+        {
+          "seed": 27,
+          "sector_id": 1,
+          "cycle": 1,
+          "candidate_minus_source_s": 0.015874081162914777,
+          "source_seconds": 0.8749407565911955,
+          "candidate_seconds": 0.8908148377541103,
+          "source_speed_mps": 4.4767443008240475,
+          "candidate_speed_mps": 4.39401268300981,
+          "source_steer_rms_rad": 0.05554070140792931,
+          "candidate_steer_rms_rad": 0.05914327825491131
+        },
+        {
+          "seed": 27,
+          "sector_id": 1,
+          "cycle": 2,
+          "candidate_minus_source_s": -0.010704696503257338,
+          "source_seconds": 0.9050443813005202,
+          "candidate_seconds": 0.8943396847972629,
+          "source_speed_mps": 4.320056846207489,
+          "candidate_speed_mps": 4.368864124850798,
+          "source_steer_rms_rad": 0.05603085224983764,
+          "candidate_steer_rms_rad": 0.056048559112928255
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "controller": "expert",
+      "mode": "eval",
+      "source_completed": 2,
+      "candidate_completed": 2,
+      "paired_completed_runs": 2,
+      "paired_two_lap_delta_s": 0.02499999999999858,
+      "straight_pass_pairs": [
+        {
+          "seed": 17,
+          "sector_id": 0,
+          "cycle": 1,
+          "candidate_minus_source_s": 0.0005176380697688998,
+          "source_seconds": 1.0092892813778898,
+          "candidate_seconds": 1.0098069194476587,
+          "source_speed_mps": 5.74267780087708,
+          "candidate_speed_mps": 5.729577817112554,
+          "source_steer_rms_rad": 0.012202502393634443,
+          "candidate_steer_rms_rad": 0.011462106208589642
+        },
+        {
+          "seed": 17,
+          "sector_id": 0,
+          "cycle": 2,
+          "candidate_minus_source_s": 0.0006277932300378097,
+          "source_seconds": 1.0083942485372397,
+          "candidate_seconds": 1.0090220417672775,
+          "source_speed_mps": 5.753574633817452,
+          "candidate_speed_mps": 5.736188210590851,
+          "source_steer_rms_rad": 0.012225392398048263,
+          "candidate_steer_rms_rad": 0.01132579674171449
+        },
+        {
+          "seed": 17,
+          "sector_id": 1,
+          "cycle": 1,
+          "candidate_minus_source_s": -0.003842499208793093,
+          "source_seconds": 0.8913808815031619,
+          "candidate_seconds": 0.8875383822943688,
+          "source_speed_mps": 4.409787708851646,
+          "candidate_speed_mps": 4.433977691170011,
+          "source_steer_rms_rad": 0.05658806406116118,
+          "candidate_steer_rms_rad": 0.05591161987828868
+        },
+        {
+          "seed": 17,
+          "sector_id": 1,
+          "cycle": 2,
+          "candidate_minus_source_s": -0.004229511267599406,
+          "source_seconds": 0.8918752584441556,
+          "candidate_seconds": 0.8876457471765562,
+          "source_speed_mps": 4.408115127508549,
+          "candidate_speed_mps": 4.435292082904852,
+          "source_steer_rms_rad": 0.056198853330877846,
+          "candidate_steer_rms_rad": 0.055990521465907446
+        },
+        {
+          "seed": 27,
+          "sector_id": 0,
+          "cycle": 1,
+          "candidate_minus_source_s": -0.00012535081812892201,
+          "source_seconds": 1.0084914333752337,
+          "candidate_seconds": 1.0083660825571048,
+          "source_speed_mps": 5.749223277655382,
+          "candidate_speed_mps": 5.746193817048822,
+          "source_steer_rms_rad": 0.012288332525962054,
+          "candidate_steer_rms_rad": 0.01121869321555453
+        },
+        {
+          "seed": 27,
+          "sector_id": 0,
+          "cycle": 2,
+          "candidate_minus_source_s": 0.003881950757183006,
+          "source_seconds": 1.008210510822117,
+          "candidate_seconds": 1.0120924615793,
+          "source_speed_mps": 5.755231415335294,
+          "candidate_speed_mps": 5.72027171793518,
+          "source_steer_rms_rad": 0.012053240403389622,
+          "candidate_steer_rms_rad": 0.012016565303268143
+        },
+        {
+          "seed": 27,
+          "sector_id": 1,
+          "cycle": 1,
+          "candidate_minus_source_s": -0.0016699859855542343,
+          "source_seconds": 0.8917723583214539,
+          "candidate_seconds": 0.8901023723358996,
+          "source_speed_mps": 4.408327161496979,
+          "candidate_speed_mps": 4.41210477268048,
+          "source_steer_rms_rad": 0.056470538567114446,
+          "candidate_steer_rms_rad": 0.056458891479515196
+        },
+        {
+          "seed": 27,
+          "sector_id": 1,
+          "cycle": 2,
+          "candidate_minus_source_s": -0.0059653548290867775,
+          "source_seconds": 0.8937980694792138,
+          "candidate_seconds": 0.887832714650127,
+          "source_speed_mps": 4.400953711458603,
+          "candidate_speed_mps": 4.431284279351786,
+          "source_steer_rms_rad": 0.0556631409899107,
+          "candidate_steer_rms_rad": 0.055766448409509325
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "controller": "policy",
+      "mode": "worst",
+      "source_completed": 0,
+      "candidate_completed": 1,
+      "paired_completed_runs": 0,
+      "paired_two_lap_delta_s": null,
+      "straight_pass_pairs": [
+        {
+          "seed": 17,
+          "sector_id": 0,
+          "cycle": 1,
+          "candidate_minus_source_s": -0.00759447952964365,
+          "source_seconds": 1.0816292403831902,
+          "candidate_seconds": 1.0740347608535465,
+          "source_speed_mps": 5.345462028684413,
+          "candidate_speed_mps": 5.384958626865549,
+          "source_steer_rms_rad": 0.02196560501908026,
+          "candidate_steer_rms_rad": 0.02115528930500472
+        },
+        {
+          "seed": 27,
+          "sector_id": 0,
+          "cycle": 1,
+          "candidate_minus_source_s": 0.003906700189490131,
+          "source_seconds": 1.094838916905612,
+          "candidate_seconds": 1.0987456170951022,
+          "source_speed_mps": 5.287098674957258,
+          "candidate_speed_mps": 5.287836560018636,
+          "source_steer_rms_rad": 0.015923438607983544,
+          "candidate_steer_rms_rad": 0.015938814327844653
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "controller": "expert",
+      "mode": "worst",
+      "source_completed": 2,
+      "candidate_completed": 2,
+      "paired_completed_runs": 2,
+      "paired_two_lap_delta_s": 0.02499999999999858,
+      "straight_pass_pairs": [
+        {
+          "seed": 17,
+          "sector_id": 0,
+          "cycle": 1,
+          "candidate_minus_source_s": 0.0021728764910129428,
+          "source_seconds": 1.0780004677487636,
+          "candidate_seconds": 1.0801733442397765,
+          "source_speed_mps": 5.372636079132525,
+          "candidate_speed_mps": 5.351567748630355,
+          "source_steer_rms_rad": 0.014333290627910127,
+          "candidate_steer_rms_rad": 0.013837031214136304
+        },
+        {
+          "seed": 17,
+          "sector_id": 0,
+          "cycle": 2,
+          "candidate_minus_source_s": 0.0010281269658456438,
+          "source_seconds": 1.0766969525280494,
+          "candidate_seconds": 1.077725079493895,
+          "source_speed_mps": 5.382529184299726,
+          "candidate_speed_mps": 5.3579810064008875,
+          "source_steer_rms_rad": 0.014215800580019842,
+          "candidate_steer_rms_rad": 0.012990234455728913
+        },
+        {
+          "seed": 17,
+          "sector_id": 1,
+          "cycle": 1,
+          "candidate_minus_source_s": -0.0037240292970786015,
+          "source_seconds": 0.96213598364014,
+          "candidate_seconds": 0.9584119543430614,
+          "source_speed_mps": 4.096506526250352,
+          "candidate_speed_mps": 4.097492031902328,
+          "source_steer_rms_rad": 0.056614499286754404,
+          "candidate_steer_rms_rad": 0.058863399086855984
+        },
+        {
+          "seed": 17,
+          "sector_id": 1,
+          "cycle": 2,
+          "candidate_minus_source_s": -0.006640834573989451,
+          "source_seconds": 0.9643508729676924,
+          "candidate_seconds": 0.957710038393703,
+          "source_speed_mps": 4.088510455960234,
+          "candidate_speed_mps": 4.100334027366967,
+          "source_steer_rms_rad": 0.05634332058394179,
+          "candidate_steer_rms_rad": 0.05872569766725609
+        },
+        {
+          "seed": 27,
+          "sector_id": 0,
+          "cycle": 1,
+          "candidate_minus_source_s": 9.332566708053491e-05,
+          "source_seconds": 1.0824784338277649,
+          "candidate_seconds": 1.0825717594948454,
+          "source_speed_mps": 5.3460194196173285,
+          "candidate_speed_mps": 5.340484847326569,
+          "source_steer_rms_rad": 0.015040234185279824,
+          "candidate_steer_rms_rad": 0.013644701876854452
+        },
+        {
+          "seed": 27,
+          "sector_id": 0,
+          "cycle": 2,
+          "candidate_minus_source_s": 0.004927459514057375,
+          "source_seconds": 1.07675130983219,
+          "candidate_seconds": 1.0816787693462473,
+          "source_speed_mps": 5.382036821446316,
+          "candidate_speed_mps": 5.34633804816703,
+          "source_steer_rms_rad": 0.014223068825215752,
+          "candidate_steer_rms_rad": 0.01394835586057668
+        },
+        {
+          "seed": 27,
+          "sector_id": 1,
+          "cycle": 1,
+          "candidate_minus_source_s": -0.0023334756985242677,
+          "source_seconds": 0.9599811471382536,
+          "candidate_seconds": 0.9576476714397293,
+          "source_speed_mps": 4.103681798184438,
+          "candidate_speed_mps": 4.100704125129937,
+          "source_steer_rms_rad": 0.05677624798136693,
+          "candidate_steer_rms_rad": 0.058748768638863934
+        },
+        {
+          "seed": 27,
+          "sector_id": 1,
+          "cycle": 2,
+          "candidate_minus_source_s": -0.006099504806378775,
+          "source_seconds": 0.9643366674103895,
+          "candidate_seconds": 0.9582371626040107,
+          "source_speed_mps": 4.088492818108122,
+          "candidate_speed_mps": 4.0982489189196825,
+          "source_steer_rms_rad": 0.056303453862158875,
+          "candidate_steer_rms_rad": 0.05888463452764346
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 17,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 33.32499999999918,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 5.712992696578445,
+          "exit_time": 6.817510680885163,
+          "seconds": 1.1045179843067174,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.2520758345951295,
+          "physical_steer_rms_rad": 0.03071728801773267
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 22.129454120260064,
+          "exit_time": 23.256329781387993,
+          "seconds": 1.1268756611279294,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.1567813921368995,
+          "physical_steer_rms_rad": 0.03380654411310221
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 8.547136430082237,
+          "exit_time": 9.461687938951075,
+          "seconds": 0.9145515088688381,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.269308772964198,
+          "physical_steer_rms_rad": 0.05373475231553233
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 24.987399747847203,
+          "exit_time": 25.861954646211327,
+          "seconds": 0.8745548983641243,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.476978823129452,
+          "physical_steer_rms_rad": 0.04824907252317463
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 17,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 31.599999999999273,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 5.455385725238959,
+          "exit_time": 6.464675006616849,
+          "seconds": 1.0092892813778898,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.74267780087708,
+          "physical_steer_rms_rad": 0.012202502393634443
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 20.926889029547148,
+          "exit_time": 21.935283278084388,
+          "seconds": 1.0083942485372397,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.753574633817452,
+          "physical_steer_rms_rad": 0.012225392398048263
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 7.972418837107552,
+          "exit_time": 8.863799718610714,
+          "seconds": 0.8913808815031619,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.409787708851646,
+          "physical_steer_rms_rad": 0.05658806406116118
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 23.446279445331417,
+          "exit_time": 24.338154703775572,
+          "seconds": 0.8918752584441556,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.408115127508549,
+          "physical_steer_rms_rad": 0.056198853330877846
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 27,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 33.49999999999917,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 8.527528274326205,
+          "exit_time": 9.626980150724679,
+          "seconds": 1.099451876398474,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.279091206572335,
+          "physical_steer_rms_rad": 0.03477411428764724
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 24.965119345367054,
+          "exit_time": 26.037755562858763,
+          "seconds": 1.0726362174917092,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.4016843033811,
+          "physical_steer_rms_rad": 0.028524248756795708
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 11.360804667542972,
+          "exit_time": 12.235745424134167,
+          "seconds": 0.8749407565911955,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.4767443008240475,
+          "physical_steer_rms_rad": 0.05554070140792931
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 27.794792209705367,
+          "exit_time": 28.699836591005887,
+          "seconds": 0.9050443813005202,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.320056846207489,
+          "physical_steer_rms_rad": 0.05603085224983764
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 27,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 31.62499999999927,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 8.154329255159606,
+          "exit_time": 9.16282068853484,
+          "seconds": 1.0084914333752337,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.749223277655382,
+          "physical_steer_rms_rad": 0.012288332525962054
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 23.626442269226025,
+          "exit_time": 24.634652780048143,
+          "seconds": 1.008210510822117,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.755231415335294,
+          "physical_steer_rms_rad": 0.012053240403389622
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 10.671880996461683,
+          "exit_time": 11.563653354783137,
+          "seconds": 0.8917723583214539,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.408327161496979,
+          "physical_steer_rms_rad": 0.056470538567114446
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 26.143361766834076,
+          "exit_time": 27.03715983631329,
+          "seconds": 0.8937980694792138,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.400953711458603,
+          "physical_steer_rms_rad": 0.0556631409899107
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 17,
+      "controller": "policy",
+      "complete": false,
+      "elapsed": 14.175000000000134,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 12.623586922905583,
+          "exit_time": 13.705216163288773,
+          "seconds": 1.0816292403831902,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.345462028684413,
+          "physical_steer_rms_rad": 0.02196560501908026
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 17,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 34.774999999999096,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 12.03459572399299,
+          "exit_time": 13.112596191741753,
+          "seconds": 1.0780004677487636,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.372636079132525,
+          "physical_steer_rms_rad": 0.014333290627910127
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 29.182289546237236,
+          "exit_time": 30.258986498765285,
+          "seconds": 1.0766969525280494,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.382529184299726,
+          "physical_steer_rms_rad": 0.014215800580019842
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 14.80875242450354,
+          "exit_time": 15.77088840814368,
+          "seconds": 0.96213598364014,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.096506526250352,
+          "physical_steer_rms_rad": 0.056614499286754404
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 31.955374269370587,
+          "exit_time": 32.91972514233828,
+          "seconds": 0.9643508729676924,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.088510455960234,
+          "physical_steer_rms_rad": 0.05634332058394179
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 27,
+      "controller": "policy",
+      "complete": false,
+      "elapsed": 3.89999999999999,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 2.271900322328142,
+          "exit_time": 3.366739239233754,
+          "seconds": 1.094838916905612,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.287098674957258,
+          "physical_steer_rms_rad": 0.015923438607983544
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 27,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 34.974999999999085,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 2.2116632288053464,
+          "exit_time": 3.2941416626331113,
+          "seconds": 1.0824784338277649,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.3460194196173285,
+          "physical_steer_rms_rad": 0.015040234185279824
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 19.35747148924921,
+          "exit_time": 20.4342227990814,
+          "seconds": 1.07675130983219,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.382036821446316,
+          "physical_steer_rms_rad": 0.014223068825215752
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 4.989347649633416,
+          "exit_time": 5.9493287967716695,
+          "seconds": 0.9599811471382536,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.103681798184438,
+          "physical_steer_rms_rad": 0.05677624798136693
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 22.13068186873699,
+          "exit_time": 23.09501853614738,
+          "seconds": 0.9643366674103895,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.088492818108122,
+          "physical_steer_rms_rad": 0.056303453862158875
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 17,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 33.199999999999186,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 5.721720686841626,
+          "exit_time": 6.8250000000000295,
+          "seconds": 1.1032793131584038,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.240964644623826,
+          "physical_steer_rms_rad": 0.031790336113023135
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 22.062133229904138,
+          "exit_time": 23.17424952763146,
+          "seconds": 1.1121162977273222,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.221522027157456,
+          "physical_steer_rms_rad": 0.029278648544735303
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 8.546554311168032,
+          "exit_time": 9.452723273392474,
+          "seconds": 0.9061689622244415,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.306182938154602,
+          "physical_steer_rms_rad": 0.05735455210042625
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 24.89378831212103,
+          "exit_time": 25.779211621533406,
+          "seconds": 0.8854233094123778,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.413821613494672,
+          "physical_steer_rms_rad": 0.05407457924298522
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 17,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 31.599999999999273,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 5.46136790238881,
+          "exit_time": 6.471174821836469,
+          "seconds": 1.0098069194476587,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.729577817112554,
+          "physical_steer_rms_rad": 0.011462106208589642
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 20.935280921927408,
+          "exit_time": 21.944302963694685,
+          "seconds": 1.0090220417672775,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.736188210590851,
+          "physical_steer_rms_rad": 0.01132579674171449
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 7.98226344326713,
+          "exit_time": 8.869801825561499,
+          "seconds": 0.8875383822943688,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.433977691170011,
+          "physical_steer_rms_rad": 0.05591161987828868
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 23.453377245868783,
+          "exit_time": 24.34102299304534,
+          "seconds": 0.8876457471765562,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.435292082904852,
+          "physical_steer_rms_rad": 0.055990521465907446
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 27,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 33.64999999999916,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 8.552853145078421,
+          "exit_time": 9.656122167690034,
+          "seconds": 1.103269022611613,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.262678992598706,
+          "physical_steer_rms_rad": 0.032358432421594314
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 25.137657044172517,
+          "exit_time": 26.20416742168168,
+          "seconds": 1.0665103775091644,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.432188686486797,
+          "physical_steer_rms_rad": 0.024740964430792056
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 11.388215527556358,
+          "exit_time": 12.279030365310469,
+          "seconds": 0.8908148377541103,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.39401268300981,
+          "physical_steer_rms_rad": 0.05914327825491131
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 27.971390712884926,
+          "exit_time": 28.86573039768219,
+          "seconds": 0.8943396847972629,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.368864124850798,
+          "physical_steer_rms_rad": 0.056048559112928255
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "eval",
+      "seed": 27,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 31.67499999999927,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 8.181588911956675,
+          "exit_time": 9.18995499451378,
+          "seconds": 1.0083660825571048,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.746193817048822,
+          "physical_steer_rms_rad": 0.01121869321555453
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 23.664830300136387,
+          "exit_time": 24.676922761715687,
+          "seconds": 1.0120924615793,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.72027171793518,
+          "physical_steer_rms_rad": 0.012016565303268143
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 10.697032803639841,
+          "exit_time": 11.58713517597574,
+          "seconds": 0.8901023723358996,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.41210477268048,
+          "physical_steer_rms_rad": 0.056458891479515196
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 26.18549983729685,
+          "exit_time": 27.073332551946976,
+          "seconds": 0.887832714650127,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.431284279351786,
+          "physical_steer_rms_rad": 0.055766448409509325
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 17,
+      "controller": "policy",
+      "complete": false,
+      "elapsed": 14.150000000000134,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 12.59682104153175,
+          "exit_time": 13.670855802385297,
+          "seconds": 1.0740347608535465,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.384958626865549,
+          "physical_steer_rms_rad": 0.02115528930500472
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 17,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 34.799999999999095,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 12.071677116356184,
+          "exit_time": 13.151850460595961,
+          "seconds": 1.0801733442397765,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.351567748630355,
+          "physical_steer_rms_rad": 0.013837031214136304
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 29.222114443629955,
+          "exit_time": 30.29983952312385,
+          "seconds": 1.077725079493895,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.3579810064008875,
+          "physical_steer_rms_rad": 0.012990234455728913
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 14.845678410206123,
+          "exit_time": 15.804090364549184,
+          "seconds": 0.9584119543430614,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.097492031902328,
+          "physical_steer_rms_rad": 0.058863399086855984
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 31.993834962308302,
+          "exit_time": 32.951545000702005,
+          "seconds": 0.957710038393703,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.100334027366967,
+          "physical_steer_rms_rad": 0.05872569766725609
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 27,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 37.249999999998956,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 2.2755940344744756,
+          "exit_time": 3.374339651569578,
+          "seconds": 1.0987456170951022,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.287836560018636,
+          "physical_steer_rms_rad": 0.015938814327844653
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 20.49600642771225,
+          "exit_time": 21.590596261391283,
+          "seconds": 1.0945898336790343,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.284332317413983,
+          "physical_steer_rms_rad": 0.018140950502725333
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 5.451320914051294,
+          "exit_time": 6.389293570896808,
+          "seconds": 0.9379726568455142,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.186155515385623,
+          "physical_steer_rms_rad": 0.04012479942123145
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 23.63476190081999,
+          "exit_time": 24.588281231678298,
+          "seconds": 0.9535193308583096,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.107417027826164,
+          "physical_steer_rms_rad": 0.0419525115142852
+        }
+      ]
+    },
+    {
+      "source": "Course2025_s57_w3025.npz",
+      "candidate": "straight_1p0",
+      "variant": "geometry_only",
+      "mode": "worst",
+      "seed": 27,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 34.99999999999908,
+      "passes": [
+        {
+          "sector_id": 0,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 2.2157554531260013,
+          "exit_time": 3.2983272126208467,
+          "seconds": 1.0825717594948454,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.340484847326569,
+          "physical_steer_rms_rad": 0.013644701876854452
+        },
+        {
+          "sector_id": 0,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 19.369649684177027,
+          "exit_time": 20.451328453523274,
+          "seconds": 1.0816787693462473,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 5.34633804816703,
+          "physical_steer_rms_rad": 0.01394835586057668
+        },
+        {
+          "sector_id": 1,
+          "cycle": 1,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 4.992883763692338,
+          "exit_time": 5.950531435132067,
+          "seconds": 0.9576476714397293,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.100704125129937,
+          "physical_steer_rms_rad": 0.058748768638863934
+        },
+        {
+          "sector_id": 1,
+          "cycle": 2,
+          "kind": "fixed_nominal_straight",
+          "entry_time": 22.14523910968489,
+          "exit_time": 23.1034762722889,
+          "seconds": 0.9582371626040107,
+          "backwards_m": -0.0,
+          "projection_valid": true,
+          "mean_speed_mps": 4.0982489189196825,
+          "physical_steer_rms_rad": 0.05888463452764346
+        }
+      ]
+    }
+  ],
+  "qualification": "Fixed nominal-centerline sectors, interpolated boundary crossing times; raw traces contain time,x,y,steer,v,yaw,yawrate,slip. Known frozen-policy diagnostic, not generalization or trained improvement. Whole-lap completion remains a separate gate."
+}

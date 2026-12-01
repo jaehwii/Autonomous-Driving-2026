@@ -1,0 +1,453 @@
+{
+  "training_started": false,
+  "reference_promoted": false,
+  "qualification": "Known training maps, frozen PPO25u70 and privileged expert. Pilot comparisons do not establish improved PPO30 or real-car performance.",
+  "pilots": {
+    "v2": {
+      "review": "src/f1tenth/results/straight_reference_1201/pilot_v2/sector_review_seed7.json",
+      "sha256": "2acecbd55e6a0ed646e9b204ba401aa73d0095656dbae3ef45f3381ab0bf2f23",
+      "comparisons": [
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_0p5",
+          "controller": "policy",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": -0.02499999999999858,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": -0.004513252390955014
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_0p5",
+          "controller": "expert",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.07499999999999574,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": -8.790917557277567e-05
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_0p5",
+          "controller": "policy",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.07499999999999574,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.0009962837928401136
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_0p5",
+          "controller": "expert",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": -0.02499999999999858,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": -0.0020654721081805327
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.14999999999999147,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.0236882057004264
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.1249999999999929,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.01343933787160112
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.2249999999999872,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.023148754258278004
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.07499999999999574,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.017874591180247368
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_0p5",
+          "controller": "policy",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.04999999999999716,
+          "fixed_straight_pass_pairs": 3,
+          "mean_fixed_straight_delta_s": 0.01577818834697216
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_0p5",
+          "controller": "expert",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": -0.07499999999999574,
+          "fixed_straight_pass_pairs": 3,
+          "mean_fixed_straight_delta_s": -0.00109972443801117
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_0p5",
+          "controller": "policy",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.14999999999999147,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.0007024509044860072
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_0p5",
+          "controller": "expert",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": -0.02499999999999858,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.0008760453629223508
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.5249999999999702,
+          "fixed_straight_pass_pairs": 3,
+          "mean_fixed_straight_delta_s": 0.050919184448791434
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.07499999999999574,
+          "fixed_straight_pass_pairs": 3,
+          "mean_fixed_straight_delta_s": 0.04032124605219837
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.3249999999999815,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.02762011867827846
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.19999999999998863,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.042252905899822946
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_0p5",
+          "controller": "policy",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 1.8500000000004206,
+          "fixed_straight_pass_pairs": 16,
+          "mean_fixed_straight_delta_s": 0.10396551274065485
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_0p5",
+          "controller": "expert",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.5500000000001251,
+          "fixed_straight_pass_pairs": 16,
+          "mean_fixed_straight_delta_s": 0.01744058162809825
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_0p5",
+          "controller": "policy",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.8000000000001819,
+          "fixed_straight_pass_pairs": 15,
+          "mean_fixed_straight_delta_s": 0.06214754845100578
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_0p5",
+          "controller": "expert",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 1.7000000000003865,
+          "fixed_straight_pass_pairs": 15,
+          "mean_fixed_straight_delta_s": 0.0747437839194745
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 6.250000000001421,
+          "fixed_straight_pass_pairs": 16,
+          "mean_fixed_straight_delta_s": 0.3713270587507542
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 6.125000000001393,
+          "fixed_straight_pass_pairs": 16,
+          "mean_fixed_straight_delta_s": 0.28461164444650705
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 5.400000000001228,
+          "fixed_straight_pass_pairs": 15,
+          "mean_fixed_straight_delta_s": 0.3111156439308792
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 7.850000000001785,
+          "fixed_straight_pass_pairs": 15,
+          "mean_fixed_straight_delta_s": 0.40359257587777614
+        }
+      ]
+    },
+    "v3": {
+      "review": "src/f1tenth/results/straight_reference_1201/pilot_v3/sector_review_seed7.json",
+      "sha256": "ec1f973114641341cba4af769faeed3a5b314d170c5ab3b8c2ff9054959c3d31",
+      "comparisons": [
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": -0.14999999999999147,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": -0.0010118767213516122
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.07499999999999574,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 3.6023312958377574e-05
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.0,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.0005329116301182601
+        },
+        {
+          "source": "Course2025_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": -0.02499999999999858,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": -0.0012481702882554124
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.02499999999999858,
+          "fixed_straight_pass_pairs": 3,
+          "mean_fixed_straight_delta_s": 0.00798574305640424
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": -0.04999999999999716,
+          "fixed_straight_pass_pairs": 3,
+          "mean_fixed_straight_delta_s": 0.004408220919377944
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.04999999999999716,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": -0.001252765539217937
+        },
+        {
+          "source": "Course2025_rev_s57_w3025.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.0,
+          "fixed_straight_pass_pairs": 4,
+          "mean_fixed_straight_delta_s": 0.005967866192806981
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 2.0250000000004604,
+          "fixed_straight_pass_pairs": 16,
+          "mean_fixed_straight_delta_s": 0.1165411432838096
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "eval",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 1.6250000000003695,
+          "fixed_straight_pass_pairs": 16,
+          "mean_fixed_straight_delta_s": 0.07882989195383172
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_1p0",
+          "controller": "policy",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 0.7500000000001705,
+          "fixed_straight_pass_pairs": 15,
+          "mean_fixed_straight_delta_s": 0.04385776283675697
+        },
+        {
+          "source": "Oschersleben_rev.npz",
+          "candidate": "straight_1p0",
+          "controller": "expert",
+          "mode": "worst",
+          "source_completed": 1,
+          "candidate_completed": 1,
+          "paired_two_lap_delta_s": 2.9750000000006764,
+          "fixed_straight_pass_pairs": 15,
+          "mean_fixed_straight_delta_s": 0.16135253100932748
+        }
+      ]
+    }
+  },
+  "course2025_v3_three_seeds": [
+    {
+      "controller": "policy",
+      "mode": "eval",
+      "source_completed": 3,
+      "candidate_completed": 3,
+      "runs_each": 3,
+      "paired_cases": 3,
+      "paired_candidate_minus_source_s": -0.0416666666666643
+    },
+    {
+      "controller": "policy",
+      "mode": "worst",
+      "source_completed": 1,
+      "candidate_completed": 2,
+      "runs_each": 3,
+      "paired_cases": 1,
+      "paired_candidate_minus_source_s": 0.0
+    },
+    {
+      "controller": "expert",
+      "mode": "eval",
+      "source_completed": 3,
+      "candidate_completed": 3,
+      "runs_each": 3,
+      "paired_cases": 3,
+      "paired_candidate_minus_source_s": 0.0416666666666643
+    },
+    {
+      "controller": "expert",
+      "mode": "worst",
+      "source_completed": 3,
+      "candidate_completed": 3,
+      "runs_each": 3,
+      "paired_cases": 3,
+      "paired_candidate_minus_source_s": 0.00833333333333286
+    }
+  ]
+}
