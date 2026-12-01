@@ -536,6 +536,7 @@
           "mean_fixed_straight_delta_s": 0.027953699208656608
         }
       ]
-    }
+    },
+    "actor_input_caveat": "Joint-profile versus geometry-only changes both exported speed and curvature previews for the actor; this is not an actor speed-only causal ablation. Pure-pursuit expert geometry is held fixed."
   }
 }
