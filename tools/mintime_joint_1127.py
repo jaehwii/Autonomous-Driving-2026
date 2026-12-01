@@ -145,7 +145,7 @@ class JointProblem:
             constraints.append((self.body_clearance(p,tangent)-self.clearance-body_reserve)/.1)
         if self.straight_spec is not None:
             constraints.append(torch.where(self.straight_active,
-                1-(k/self.straight_spec['limit'])**2,torch.ones_like(k)))
+                1-(k/(self.reserve*self.straight_spec['limit']))**2,torch.ones_like(k)))
         return dt.sum(), torch.cat(constraints)
 
     def solve(self, initial_offset, maxiter=120, fixed=False,initial_q=None):

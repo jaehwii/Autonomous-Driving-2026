@@ -1,0 +1,88 @@
+{
+  "status": "candidate_for_reference_adaptation_not_promoted",
+  "training_started": false,
+  "source_sha256": "473acb1ec1a6c45fddb2737fde0d5f5a3495cdd2e0bea54abb3fe0019abc4a72",
+  "evaluated_joint_artifact_sha256": "98dd1281c19b1ee98a5a0d26cf71f87ee075370cb109703a260e0092732806ec",
+  "geometry_artifact": "src/f1tenth/results/straight_reference_1201/joint_straight_core_v4/geometry_candidate_for_adaptation.npz",
+  "geometry_artifact_sha256": "8ecc44aa7d9bad3d05a450c8dc5cae7621d366f0c2747c410200032e832d5ee6",
+  "speed_plan": "Recompute using unchanged production preview/expert planning at nominal6.0m/s\u00b2. Do not adopt the joint NLP speed profile.",
+  "qualification": "Known 2025 forward example only, seeds7/17/27, frozen PPO25u70 actor and privileged expert. Policy worst completion2/3 remains insufficient for a broad promotion.",
+  "variants": {
+    "joint": [
+      {
+        "controller": "policy",
+        "mode": "eval",
+        "source_completed": 3,
+        "candidate_completed": 3,
+        "paired_two_lap_delta_s": 0.25833333333331865,
+        "paired_completed_runs": 3,
+        "mean_fixed_straight_delta_s": 0.09325247522953577
+      },
+      {
+        "controller": "expert",
+        "mode": "eval",
+        "source_completed": 3,
+        "candidate_completed": 3,
+        "paired_two_lap_delta_s": 0.42499999999997584,
+        "paired_completed_runs": 3,
+        "mean_fixed_straight_delta_s": 0.07848697014520918
+      },
+      {
+        "controller": "policy",
+        "mode": "worst",
+        "source_completed": 1,
+        "candidate_completed": 3,
+        "paired_two_lap_delta_s": 0.5499999999999687,
+        "paired_completed_runs": 1,
+        "mean_fixed_straight_delta_s": 0.08330827238595832
+      },
+      {
+        "controller": "expert",
+        "mode": "worst",
+        "source_completed": 3,
+        "candidate_completed": 3,
+        "paired_two_lap_delta_s": 0.4999999999999716,
+        "paired_completed_runs": 3,
+        "mean_fixed_straight_delta_s": 0.10249069426903583
+      }
+    ],
+    "geometry": [
+      {
+        "controller": "policy",
+        "mode": "eval",
+        "source_completed": 3,
+        "candidate_completed": 3,
+        "paired_two_lap_delta_s": -1.249999999999929,
+        "paired_completed_runs": 3,
+        "mean_fixed_straight_delta_s": 0.02928310699113738
+      },
+      {
+        "controller": "expert",
+        "mode": "eval",
+        "source_completed": 3,
+        "candidate_completed": 3,
+        "paired_two_lap_delta_s": -1.3416666666665904,
+        "paired_completed_runs": 3,
+        "mean_fixed_straight_delta_s": 0.023540052372462927
+      },
+      {
+        "controller": "policy",
+        "mode": "worst",
+        "source_completed": 1,
+        "candidate_completed": 2,
+        "paired_two_lap_delta_s": -1.074999999999939,
+        "paired_completed_runs": 1,
+        "mean_fixed_straight_delta_s": 0.020461360115559064
+      },
+      {
+        "controller": "expert",
+        "mode": "worst",
+        "source_completed": 3,
+        "candidate_completed": 3,
+        "paired_two_lap_delta_s": -1.5166666666665805,
+        "paired_completed_runs": 3,
+        "mean_fixed_straight_delta_s": 0.027953699208656608
+      }
+    ]
+  }
+}

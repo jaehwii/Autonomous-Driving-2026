@@ -13,6 +13,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'src/f1tenth'),s
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--generation',required=True);p.add_argument('--evaluation',required=True)
+    p.add_argument('--sector-definitions',help='Optional same-source-map report supplying fixed straight sectors for a joint NLP report')
     p.add_argument('--output',required=True);cli=p.parse_args()
     import numpy as np
     from scipy.spatial import cKDTree
@@ -22,9 +23,16 @@ def main():
     assert evaluation['status']=='complete'
     assert evaluation['source_report_sha256']==hashlib.sha256(Path(cli.generation).read_bytes()).hexdigest()
     sources={Path(r['source']).name:r for r in generation['tracks']}
+    definitions_sources=sources
+    if cli.sector_definitions:
+        definitions_sources={Path(r['source']).name:r for r in json.loads(Path(cli.sector_definitions).read_text())['tracks']}
     runs=[]
     for run in evaluation['runs']:
         source=sources[run['source']]
+        definitions_source=definitions_sources[run['source']]
+        if source.get('source_sha256'):
+            assert hashlib.sha256(Path(source['source']).read_bytes()).hexdigest()==source['source_sha256']
+            assert definitions_source['source_sha256']==source['source_sha256']
         with np.load(source['source'],allow_pickle=False) as z:xy,L=resample_closed(z['centerline'].astype(float),.1)
         with np.load(run['trace'],allow_pickle=False) as z:data=z['trace']
         tree=cKDTree(xy);_,nearest=tree.query(data[:,1:3]);segments=np.roll(xy,-1,axis=0)-xy
@@ -38,7 +46,7 @@ def main():
             positions.append(((j+u)*L/len(xy))%L)
         choose=np.argmin(distances,axis=0);s=np.asarray(positions)[choose,np.arange(len(data))]
         ds=(np.diff(s)+L/2)%L-L/2;progress=np.r_[s[0],s[0]+np.cumsum(ds)]
-        definitions=[dict(r,kind='fixed_nominal_straight') for r in source['straight_sectors']]
+        definitions=[dict(r,kind='fixed_nominal_straight') for r in definitions_source['straight_sectors']]
         passes=sector_times(data[:,0],progress,L,definitions,bad_steps=np.abs(ds)>1.)
         for record in passes:
             mask=(data[:,0]>=record['entry_time'])&(data[:,0]<=record['exit_time'])
@@ -71,6 +79,7 @@ def main():
             paired_completed_runs=len(changes),paired_two_lap_delta_s=float(np.mean(changes)) if changes else None,
             straight_pass_pairs=paired_passes))
     result=dict(status='complete',training_started=False,comparisons=comparisons,runs=runs,
+                sector_definitions_sha256=hashlib.sha256(Path(cli.sector_definitions or cli.generation).read_bytes()).hexdigest(),
                 qualification='Fixed nominal-centerline sectors, interpolated boundary crossing times; raw traces contain time,x,y,steer,v,yaw,yawrate,slip. Known frozen-policy diagnostic, not generalization or trained improvement. Whole-lap completion remains a separate gate.')
     Path(cli.output).write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(comparisons,indent=2))
