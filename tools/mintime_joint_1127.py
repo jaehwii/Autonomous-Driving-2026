@@ -303,7 +303,8 @@ def main():
     p.add_argument('--samples',type=int,default=2,help='Squared-speed control knots per geometric knot')
     p.add_argument('--constraint-factor',type=int,default=6,help='Constraint sampling multiplier; independent of decision count')
     p.add_argument('--maxiter',type=int,default=120)
-    p.add_argument('--clearance',type=float,default=.03)
+    p.add_argument('--clearance',type=float,default=None,
+                   help='Body clearance in meters; default preserves the stored line raster clearance. A smaller explicit value still cannot bypass the independent source-relative gate.')
     p.add_argument('--a-lat',type=float,default=6.,help='Planning hypothesis; not measured hardware grip')
     p.add_argument('--max-source-time-ratio',type=float,default=2.,help='Gross solver-quality screen only: reject a feasible iterate taking over this multiple of the stored line\'s legacy planned lap time; closed-loop pace still decides adoption')
     p.add_argument('--constraint-reserve',type=float,default=.95)
@@ -329,9 +330,15 @@ def main():
     (dest/'report.json').write_text(json.dumps(report,indent=2)+'\n')
     from utils.raceline import resample_closed,tangents_normals,speed_profile,lap_time
     from map_to_track import cast
+    from compare_reference_limits_1126 import footprint_screen
     for item in args.tracks:
         path=Path(item).resolve();source_hash=hashlib.sha256(path.read_bytes()).hexdigest()
         with np.load(path,allow_pickle=False) as z:arrays={k:z[k].copy() for k in z.files}
+        source_static=footprint_screen(arrays['raceline'],arrays)
+        source_clearance=source_static['minimum_body_grid_clearance_m']
+        clearance=source_clearance if args.clearance is None else args.clearance
+        if not np.isfinite(clearance) or clearance<0:
+            raise ValueError('Body clearance must be finite and nonnegative')
         nominal_center=arrays['centerline'].astype(float)
         base=arrays['raceline'].astype(float) if args.anchor=='stored' else nominal_center
         length=float(np.linalg.norm(np.roll(base,-1,axis=0)-base,axis=1).sum())
@@ -361,7 +368,7 @@ def main():
         source_plan_speed=speed_profile(source_xy,limits['v_min'],limits['v_max'],
                                         limits['a_lat'],limits['a_acc'],limits['a_brake'])
         source_legacy_plan_time=float(lap_time(source_xy,source_plan_speed))
-        problem=JointProblem(c,normal,lo,hi,limits,arrays,args.samples,args.clearance,reserve=args.constraint_reserve,constraint_factor=args.constraint_factor)
+        problem=JointProblem(c,normal,lo,hi,limits,arrays,args.samples,clearance,reserve=args.constraint_reserve,constraint_factor=args.constraint_factor)
         _,idx=cKDTree(arrays['raceline']).query(c)
         initial=((arrays['raceline'][idx]-c)*normal).sum(1)
         warm_offset=warm_q=None
@@ -373,6 +380,7 @@ def main():
         if 'joint_warmstart' in args.starts and warm_offset is None:raise ValueError('joint_warmstart requires --warmstart')
         row=dict(source=str(path),source_sha256=source_hash,limits=limits,candidates={},
                  source_legacy_plan_time_s=source_legacy_plan_time,
+                 requested_body_clearance_m=clearance,source_static_audit=source_static,
                  max_source_time_ratio=args.max_source_time_ratio,
                  coordinate_anchor=args.anchor,
                  constraint_reserve=args.constraint_reserve,
@@ -393,7 +401,12 @@ def main():
             info['export_audit']=export_audit
             info['source_legacy_plan_time_ratio']=float(info['model_lap_time_s']/source_legacy_plan_time)
             info['gross_time_quality_passed']=bool(info['source_legacy_plan_time_ratio']<=args.max_source_time_ratio)
-            info['eligible_for_closed_loop_review']=bool(info['collocation_feasible'] and audit['feasible'] and info['gross_time_quality_passed'])
+            static=footprint_screen(xy,arrays)
+            info['export_static_audit']=static
+            info['relative_clearance_gate_passed']=bool(
+                static['poses_touching_occupied_samples']==0 and
+                static['minimum_body_grid_clearance_m']+float(arrays['resolution'])/2>=source_clearance)
+            info['eligible_for_closed_loop_review']=bool(info['collocation_feasible'] and audit['feasible'] and info['gross_time_quality_passed'] and info['relative_clearance_gate_passed'])
             folder=dest/path.stem/name;folder.mkdir(parents=True)
             candidate=dict(arrays,raceline=xy.astype(np.float32),
                            joint_speed=np.sqrt(q).astype(np.float32),

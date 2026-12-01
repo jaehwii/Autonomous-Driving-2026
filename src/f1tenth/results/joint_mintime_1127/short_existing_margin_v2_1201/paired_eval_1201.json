@@ -1,0 +1,1069 @@
+{
+  "status": "complete",
+  "source_report_sha256": "a9982e62e2aaf0a3798e4ef48df2e397a88bedcfb42a7e79fbd2e9f948bfbb07",
+  "checkpoint_sha256": "5ab0c0fbd8ad0831246e4e331d54c36343c2d28cc80c755ee9f9e65ae7afdec8",
+  "teacher_heading_merge_gate": true,
+  "teacher_episode_limits": true,
+  "teacher_controller": "pure_pursuit",
+  "teacher_lad_off_gain": null,
+  "training_started": false,
+  "runs": [
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 22.999999999999762,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 864,
+          "speed": 4.183521704047304,
+          "lateral_rms": 0.12827526719242846,
+          "heading_rms": 0.13576336611260706,
+          "steer_weave_rms": 0.05120171430911878,
+          "seconds": 21.59999999999984
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 56,
+          "speed": 5.088941295053909,
+          "lateral_rms": 0.1744598007703799,
+          "heading_rms": 0.05860631226521211,
+          "steer_weave_rms": 0.04249407301720938,
+          "seconds": 1.399999999999999
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0000.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 23.22499999999975,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 874,
+          "speed": 4.1590167707629355,
+          "lateral_rms": 0.14468303967679713,
+          "heading_rms": 0.1579033277495825,
+          "steer_weave_rms": 0.04087903989032424,
+          "seconds": 21.849999999999827
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 55,
+          "speed": 5.3187786028863036,
+          "lateral_rms": 0.2040263333132989,
+          "heading_rms": 0.08863831961928889,
+          "steer_weave_rms": 0.04757816155292839,
+          "seconds": 1.3749999999999991
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0001.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 17,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 22.69999999999978,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 853,
+          "speed": 4.244947585487389,
+          "lateral_rms": 0.13153988066531613,
+          "heading_rms": 0.10297469333420323,
+          "steer_weave_rms": 0.0682944104684169,
+          "seconds": 21.324999999999857
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 55,
+          "speed": 5.043003247189752,
+          "lateral_rms": 0.16407399714375717,
+          "heading_rms": 0.07308466287058481,
+          "steer_weave_rms": 0.04834387600983738,
+          "seconds": 1.3749999999999991
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0002.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 17,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 22.974999999999763,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 865,
+          "speed": 4.2080317948098065,
+          "lateral_rms": 0.14925744296138393,
+          "heading_rms": 0.1974243545180984,
+          "steer_weave_rms": 0.051606548040968356,
+          "seconds": 21.62499999999984
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 54,
+          "speed": 5.3198953783477405,
+          "lateral_rms": 0.20399744807248996,
+          "heading_rms": 0.08768761771591319,
+          "steer_weave_rms": 0.04749639547885549,
+          "seconds": 1.3499999999999992
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0003.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 27,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 22.924999999999766,
+      "metrics": {
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 81,
+          "speed": 3.46988569457427,
+          "lateral_rms": 0.13467220409547292,
+          "heading_rms": 0.06887290364328703,
+          "steer_weave_rms": 0.08786058594444357,
+          "seconds": 2.024999999999997
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 836,
+          "speed": 4.32132319377429,
+          "lateral_rms": 0.11898461542417708,
+          "heading_rms": 0.09890527568143472,
+          "steer_weave_rms": 0.05233808080637329,
+          "seconds": 20.89999999999988
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0004.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "eval",
+      "seed": 27,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 23.299999999999745,
+      "metrics": {
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 81,
+          "speed": 3.566776140147207,
+          "lateral_rms": 0.17464739293696416,
+          "heading_rms": 0.08356637699365589,
+          "steer_weave_rms": 0.05772627586280513,
+          "seconds": 2.024999999999997
+        },
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 851,
+          "speed": 4.2752839360459625,
+          "lateral_rms": 0.15164411770901073,
+          "heading_rms": 0.194352508032779,
+          "steer_weave_rms": 0.04151400132844811,
+          "seconds": 21.27499999999986
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0005.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": false,
+      "elapsed": 15.025000000000146,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 551,
+          "speed": 3.7954397819727905,
+          "lateral_rms": 0.25483915190046574,
+          "heading_rms": 0.1965264345597264,
+          "steer_weave_rms": 0.07150660226711436,
+          "seconds": 13.775000000000128
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 50,
+          "speed": 3.8441359825468804,
+          "lateral_rms": 0.21819971526591841,
+          "heading_rms": 0.07641431734273314,
+          "steer_weave_rms": 0.04700907255963722,
+          "seconds": 1.2499999999999996
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0006.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 25.049999999999645,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 936,
+          "speed": 3.8959028639137925,
+          "lateral_rms": 0.15561670059807267,
+          "heading_rms": 0.18054111192143832,
+          "steer_weave_rms": 0.05394752514903878,
+          "seconds": 23.39999999999974
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 66,
+          "speed": 4.235812921914211,
+          "lateral_rms": 0.18018062649088584,
+          "heading_rms": 0.08731601065669085,
+          "steer_weave_rms": 0.05301455074303549,
+          "seconds": 1.6499999999999981
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0007.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 17,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": false,
+      "elapsed": 3.92499999999999,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 147,
+          "speed": 3.130850508107376,
+          "lateral_rms": 0.22464352614046262,
+          "heading_rms": 0.1360684158358739,
+          "steer_weave_rms": 0.11855905571116303,
+          "seconds": 3.674999999999991
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 10,
+          "speed": 4.876594642278027,
+          "lateral_rms": 0.16570295736232132,
+          "heading_rms": 0.0913345790213244,
+          "steer_weave_rms": 0.06822293699519656,
+          "seconds": 0.24999999999999997
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0008.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 17,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 24.724999999999664,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 932,
+          "speed": 3.9136673087999116,
+          "lateral_rms": 0.15997785049540103,
+          "heading_rms": 0.17058707731787146,
+          "steer_weave_rms": 0.05872254569192809,
+          "seconds": 23.299999999999745
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 57,
+          "speed": 4.886770975643942,
+          "lateral_rms": 0.20923362289694752,
+          "heading_rms": 0.08868118305218427,
+          "steer_weave_rms": 0.06334614100971596,
+          "seconds": 1.424999999999999
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0009.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 27,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": false,
+      "elapsed": 22.3249999999998,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 830,
+          "speed": 3.823052887213571,
+          "lateral_rms": 0.2562339396798637,
+          "heading_rms": 0.2681257381763849,
+          "steer_weave_rms": 0.07074039187423424,
+          "seconds": 20.74999999999989
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 63,
+          "speed": 4.5289693164931055,
+          "lateral_rms": 0.24852117012174482,
+          "heading_rms": 0.09490969927092835,
+          "steer_weave_rms": 0.056596663474615796,
+          "seconds": 1.5749999999999984
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0010.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "source",
+      "mode": "worst",
+      "seed": 27,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 24.749999999999662,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 933,
+          "speed": 3.9126388101150695,
+          "lateral_rms": 0.16887243584823697,
+          "heading_rms": 0.22778922257785295,
+          "steer_weave_rms": 0.06771529471946719,
+          "seconds": 23.324999999999743
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 57,
+          "speed": 4.887875353906153,
+          "lateral_rms": 0.209373631768314,
+          "heading_rms": 0.09309183139476565,
+          "steer_weave_rms": 0.06316491816188666,
+          "seconds": 1.424999999999999
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": false,
+      "preview_audit": null,
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0011.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 26.674999999999553,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 931,
+          "speed": 3.559460376887384,
+          "lateral_rms": 0.22393663489765858,
+          "heading_rms": 0.08718284628032169,
+          "steer_weave_rms": 0.0545955941534365,
+          "seconds": 23.274999999999746
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 136,
+          "speed": 4.032579834805033,
+          "lateral_rms": 0.09060212646748488,
+          "heading_rms": 0.12329421970776965,
+          "steer_weave_rms": 0.06388257793033765,
+          "seconds": 3.399999999999992
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0012.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "eval",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 25.774999999999604,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 894,
+          "speed": 3.633813712805469,
+          "lateral_rms": 0.10437347736093167,
+          "heading_rms": 0.053584873269259946,
+          "steer_weave_rms": 0.040333336056883454,
+          "seconds": 22.3499999999998
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 137,
+          "speed": 3.9496846743361114,
+          "lateral_rms": 0.03709772588925865,
+          "heading_rms": 0.0264902457862263,
+          "steer_weave_rms": 0.02808043251350701,
+          "seconds": 3.424999999999992
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": 1.0,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0013.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "eval",
+      "seed": 17,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 26.474999999999564,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 923,
+          "speed": 3.5923097733824783,
+          "lateral_rms": 0.22203302682297682,
+          "heading_rms": 0.0963970427090188,
+          "steer_weave_rms": 0.0676280181561852,
+          "seconds": 23.074999999999758
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 136,
+          "speed": 4.009704239611272,
+          "lateral_rms": 0.09859792928581002,
+          "heading_rms": 0.13366173750287155,
+          "steer_weave_rms": 0.07146397073264707,
+          "seconds": 3.399999999999992
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0014.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "eval",
+      "seed": 17,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 25.774999999999604,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 893,
+          "speed": 3.639282578270699,
+          "lateral_rms": 0.10770819009982327,
+          "heading_rms": 0.06072378198470501,
+          "steer_weave_rms": 0.055659115259200344,
+          "seconds": 22.3249999999998
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 138,
+          "speed": 3.951372270434308,
+          "lateral_rms": 0.037275045946665024,
+          "heading_rms": 0.026707899730067583,
+          "steer_weave_rms": 0.028046247812881002,
+          "seconds": 3.4499999999999917
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": 1.0,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0015.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "eval",
+      "seed": 27,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 26.39999999999957,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 915,
+          "speed": 3.5992040749209604,
+          "lateral_rms": 0.19291349133279773,
+          "heading_rms": 0.0828501214865094,
+          "steer_weave_rms": 0.054738807495831744,
+          "seconds": 22.87499999999977
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 141,
+          "speed": 3.8893661055743847,
+          "lateral_rms": 0.09334265284603364,
+          "heading_rms": 0.11447519148535994,
+          "steer_weave_rms": 0.05848232526477038,
+          "seconds": 3.5249999999999915
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0016.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "eval",
+      "seed": 27,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 25.8249999999996,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 889,
+          "speed": 3.6385024397543324,
+          "lateral_rms": 0.10039962615220617,
+          "heading_rms": 0.049366586821693176,
+          "steer_weave_rms": 0.035821876639621324,
+          "seconds": 22.224999999999806
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 144,
+          "speed": 3.844723614214987,
+          "lateral_rms": 0.04166918508731299,
+          "heading_rms": 0.02614461767896666,
+          "steer_weave_rms": 0.02799011482206062,
+          "seconds": 3.599999999999991
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": 1.0,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0017.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 28.924999999999425,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1010,
+          "speed": 3.356417434196104,
+          "lateral_rms": 0.3399414843271952,
+          "heading_rms": 0.10928437867613651,
+          "steer_weave_rms": 0.05664869386341095,
+          "seconds": 25.249999999999634
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 147,
+          "speed": 3.781011108887224,
+          "lateral_rms": 0.17462163794015995,
+          "heading_rms": 0.15966046142144338,
+          "steer_weave_rms": 0.08117628712733077,
+          "seconds": 3.674999999999991
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0018.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "worst",
+      "seed": 7,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 28.47499999999945,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 984,
+          "speed": 3.2922557932008987,
+          "lateral_rms": 0.09687727894385219,
+          "heading_rms": 0.04940684554729749,
+          "steer_weave_rms": 0.04302129443588143,
+          "seconds": 24.59999999999967
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 155,
+          "speed": 3.5312164065951523,
+          "lateral_rms": 0.031685746725042895,
+          "heading_rms": 0.023293358580980725,
+          "steer_weave_rms": 0.028666477401967785,
+          "seconds": 3.8749999999999902
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": 0.894427190999916,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0019.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "worst",
+      "seed": 17,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 28.799999999999432,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1009,
+          "speed": 3.351188128291609,
+          "lateral_rms": 0.31834525720229395,
+          "heading_rms": 0.13107829733257478,
+          "steer_weave_rms": 0.08066070299050185,
+          "seconds": 25.224999999999635
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 143,
+          "speed": 3.848802211992093,
+          "lateral_rms": 0.19131135092633303,
+          "heading_rms": 0.14571505641218488,
+          "steer_weave_rms": 0.07476352406475191,
+          "seconds": 3.5749999999999913
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0020.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "worst",
+      "seed": 17,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 28.449999999999452,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 987,
+          "speed": 3.295791775020662,
+          "lateral_rms": 0.11310770903237936,
+          "heading_rms": 0.060980795029075704,
+          "steer_weave_rms": 0.0555698945604859,
+          "seconds": 24.674999999999667
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 151,
+          "speed": 3.5532890195826266,
+          "lateral_rms": 0.03227343019442166,
+          "heading_rms": 0.02415375161299495,
+          "steer_weave_rms": 0.029691073624471282,
+          "seconds": 3.7749999999999906
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": 0.894427190999916,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0021.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "worst",
+      "seed": 27,
+      "cap": 8.0,
+      "controller": "policy",
+      "complete": true,
+      "elapsed": 28.699999999999438,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 1000,
+          "speed": 3.3756899098585764,
+          "lateral_rms": 0.316704048315435,
+          "heading_rms": 0.11353499392071513,
+          "steer_weave_rms": 0.06920728048810185,
+          "seconds": 24.99999999999965
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 148,
+          "speed": 3.747545465826578,
+          "lateral_rms": 0.20612219178237431,
+          "heading_rms": 0.18671776081852803,
+          "steer_weave_rms": 0.09223571067278587,
+          "seconds": 3.699999999999991
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": null,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0022.npz"
+    },
+    {
+      "source": "Rand504_rev_s50_w504.npz",
+      "candidate": "joint_warmstart",
+      "variant": "joint_profile",
+      "mode": "worst",
+      "seed": 27,
+      "cap": 8.0,
+      "controller": "expert",
+      "complete": true,
+      "elapsed": 28.47499999999945,
+      "metrics": {
+        "other": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 984,
+          "speed": 3.293788902918519,
+          "lateral_rms": 0.12454513615165956,
+          "heading_rms": 0.06425322299762676,
+          "steer_weave_rms": 0.05935414186101004,
+          "seconds": 24.59999999999967
+        },
+        "straight": {
+          "protocol": "smoothed_raceline_008_v1",
+          "samples": 155,
+          "speed": 3.5506961531475927,
+          "lateral_rms": 0.036066569825455835,
+          "heading_rms": 0.024920362620316345,
+          "steer_weave_rms": 0.031246236307521477,
+          "seconds": 3.8749999999999902
+        }
+      },
+      "static_screen": {
+        "sampled_poses": 2330,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.16,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "profile_override": true,
+      "preview_audit": {
+        "max_speed": 4.128540222842664,
+        "source_min_speed": 3.900615692138672,
+        "dimensions_unchanged": true
+      },
+      "teacher_profile_scale": 0.894427190999916,
+      "trace": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201_traces/0023.npz"
+    }
+  ],
+  "qualification": "Known training-map closed-loop diagnostic. Frozen actor and privileged teacher; not trained improvement or broad qualification."
+}

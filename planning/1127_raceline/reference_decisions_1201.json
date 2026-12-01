@@ -1,0 +1,244 @@
+{
+  "status": "complete_not_adopted",
+  "training_started": false,
+  "qualification": "Frozen PPO25u70 actor and privileged teacher on three known representative training maps, seeds7/17/27. Two laps; not trained PPO30 improvement or held-out generalization.",
+  "families": {
+    "regular": {
+      "report": "src/f1tenth/results/joint_mintime_1127/regular_existing_margin_1201/paired_eval_1201.json",
+      "report_sha256": "80f347c297a5fc5d2ba6a61d19ccca6ff253617bad86780f9114ba939c5fbc5e",
+      "decision": "reject_reference_promotion",
+      "results": [
+        {
+          "controller": "policy",
+          "mode": "eval",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 94.33333333333766
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 95.25000000000453
+            }
+          },
+          "paired_cases": 3,
+          "paired_joint_minus_source_s": 0.9166666666668751
+        },
+        {
+          "controller": "policy",
+          "mode": "worst",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 104.00833333333986
+            },
+            "joint_profile": {
+              "completed": 1,
+              "runs": 3,
+              "successful_mean_two_lap_s": 104.87500000000672
+            }
+          },
+          "paired_cases": 1,
+          "paired_joint_minus_source_s": 0.7000000000001592
+        },
+        {
+          "controller": "expert",
+          "mode": "eval",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 90.33333333333675
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 91.8333333333371
+            }
+          },
+          "paired_cases": 3,
+          "paired_joint_minus_source_s": 1.500000000000341
+        },
+        {
+          "controller": "expert",
+          "mode": "worst",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 96.05833333333806
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 100.67500000000577
+            }
+          },
+          "paired_cases": 3,
+          "paired_joint_minus_source_s": 4.616666666667716
+        }
+      ]
+    },
+    "open": {
+      "report": "src/f1tenth/results/joint_mintime_1127/open_existing_margin_1201/paired_eval_1201.json",
+      "report_sha256": "4bd0be9fe63f74d75fd0f279e15d01200c7f1e525c7847c32ef638adda423239",
+      "decision": "reject_reference_promotion",
+      "results": [
+        {
+          "controller": "policy",
+          "mode": "eval",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 93.07500000000404
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 93.21666666667073
+            }
+          },
+          "paired_cases": 3,
+          "paired_joint_minus_source_s": 0.1416666666666989
+        },
+        {
+          "controller": "policy",
+          "mode": "worst",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 102.51666666667285
+            },
+            "joint_profile": {
+              "completed": 0,
+              "runs": 3,
+              "successful_mean_two_lap_s": null
+            }
+          },
+          "paired_cases": 0,
+          "paired_joint_minus_source_s": null
+        },
+        {
+          "controller": "expert",
+          "mode": "eval",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 90.30833333333675
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 91.90833333333711
+            }
+          },
+          "paired_cases": 3,
+          "paired_joint_minus_source_s": 1.6000000000003638
+        },
+        {
+          "controller": "expert",
+          "mode": "worst",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 96.04166666667138
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 99.70000000000555
+            }
+          },
+          "paired_cases": 3,
+          "paired_joint_minus_source_s": 3.658333333334165
+        }
+      ]
+    },
+    "short": {
+      "report": "src/f1tenth/results/joint_mintime_1127/short_existing_margin_v2_1201/paired_eval_1201.json",
+      "report_sha256": "62f90b22d8c3db4ec8653e2d0c6252b4d3a9368cde7e34c37ad91a1510b220ed",
+      "decision": "reject_reference_promotion",
+      "results": [
+        {
+          "controller": "policy",
+          "mode": "eval",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 22.87499999999977
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 26.51666666666623
+            }
+          },
+          "paired_cases": 3,
+          "paired_joint_minus_source_s": 3.6416666666664597
+        },
+        {
+          "controller": "policy",
+          "mode": "worst",
+          "cohorts": {
+            "source": {
+              "completed": 0,
+              "runs": 3,
+              "successful_mean_two_lap_s": null
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 28.808333333332765
+            }
+          },
+          "paired_cases": 0,
+          "paired_joint_minus_source_s": null
+        },
+        {
+          "controller": "expert",
+          "mode": "eval",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 23.16666666666642
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 25.79166666666627
+            }
+          },
+          "paired_cases": 3,
+          "paired_joint_minus_source_s": 2.624999999999851
+        },
+        {
+          "controller": "expert",
+          "mode": "worst",
+          "cohorts": {
+            "source": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 24.841666666666324
+            },
+            "joint_profile": {
+              "completed": 3,
+              "runs": 3,
+              "successful_mean_two_lap_s": 28.466666666666118
+            }
+          },
+          "paired_cases": 3,
+          "paired_joint_minus_source_s": 3.624999999999794
+        }
+      ]
+    }
+  }
+}

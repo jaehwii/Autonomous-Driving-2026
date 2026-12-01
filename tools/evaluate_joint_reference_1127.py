@@ -59,6 +59,10 @@ def main():
                     assert np.array_equal(a['centerline'],z['centerline'])
                 static=footprint_screen(a['raceline'],a)
                 if static['poses_touching_occupied_samples']!=0:continue
+                with np.load(source,allow_pickle=False) as z:
+                    source_static=footprint_screen(z['raceline'],z)
+                if static['minimum_body_grid_clearance_m']+float(a['resolution'])/2<source_static['minimum_body_grid_clearance_m']:
+                    continue
                 accepted.append((row,name,c,a,static))
     if not accepted:raise ValueError('No dense/static-feasible candidate available')
     output=Path(cli.output).resolve()

@@ -1,0 +1,69 @@
+{
+  "status": "complete",
+  "condition": "control",
+  "fallback": "off",
+  "recovery_method": "baseline",
+  "return_confirm_seconds": 0.0,
+  "lidar_brake_envelope": false,
+  "seed": 7,
+  "cap": 8.0,
+  "success": false,
+  "collision": true,
+  "elapsed": 4.75,
+  "fault_triggered": false,
+  "transitions": [],
+  "fallback_steps": 0,
+  "false_valid_scans": 0,
+  "false_valid_definition": "valid AND (position error >.5m OR yaw error >15deg)",
+  "correct_valid_fraction": 1.0,
+  "stable_correct_recovery_time": 3.0249999999999932,
+  "stable_correct_recovery_definition": "valid AND position error <=.2m AND yaw error <=5deg continuously >=.5s",
+  "checkpoint_sha256": "5ab0c0fbd8ad0831246e4e331d54c36343c2d28cc80c755ee9f9e65ae7afdec8",
+  "fallback_actor_sha256": "119051b6448547e5f4882c595056d32b6fea4bdb180d76b00116c7f4afefc6e0",
+  "primary_normalizer_sha256": "5aa447f70e21dbd7507e06a3ed94371ba69af86dc0eb86bbf46e2d1b8581ef10",
+  "fallback_normalizer_sha256": "21953a4fd9d206dfa0e5433f303a1bfcfa75e6639cd40cf79970a486fb9d2b11",
+  "config_sha256": "0640d37bfca467fdef71e4696b52ebb0a2cbdd014b7d35be3b51aabcc0d879c8",
+  "track_sha256": "52d41623b2cc27cae3031e6a9df9ae609e6350a0a7bc779777ed067addf23908",
+  "reverse_track_sha256": "d238103f940d3d171b6c939939109f2afba0925894280f0ed0204aa3a15baf7e",
+  "reverse_track_mode": "existing counterpart on identical grid",
+  "reverse_track_source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_real/Practice1126b_rev.npz",
+  "direction_variants_loaded": 2,
+  "dynamics_sha256": "a557799282621a0209335a0dac4f7fb6cfb4887fcafe04067c34e62445979e69",
+  "localizer_sha256": "f0886e8ac2224d39ffb6a29e914e441b9bd5e882cd89cdc48137a46b9bc8665d",
+  "code_sha256": "3f359c3bc23c6813044cb0bc2c7f66b08f2168db1a040e14dbbd7dba942c7f6c",
+  "fallback_config_sha256": "2e207efb5247466542c79b9c1407f783dec9d3b717a3e88ba1f3583822afab56",
+  "observation_action_state_sha256": "761fd7465807204552c058708a14f9831b6db8f45c749149bf18533924459646",
+  "steering_scales": {
+    "primary": [
+      0.433,
+      0.506
+    ],
+    "fallback": [
+      0.44156999999999996,
+      0.49692
+    ]
+  },
+  "odometry_assumptions": {
+    "speed_scale": 1.03,
+    "yaw_rate_scale": 0.85,
+    "yaw_rate_bias": 0.02,
+    "yaw_rate_noise_std": 0.02
+  },
+  "qualification": "Closed-loop simulation, actual CarPreview/ScanLocalizer and frozen fallback12190. True initial CG pose and exact map; no startup test. scan_loss4 affects estimator input only, not policy LiDAR. Off means primary-only, not production emergency-stop mode. Simulator command conversion approximates car switch/history semantics; not ROS or actuator qualification. Original simulator observation augmentation is retained; no extra raycasts/noise draws for policy sensors.",
+  "shared_scan_scenario": {
+    "actor_and_localizer_same_augmented_scan": true,
+    "nominal_track": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_real/Practice1126b.npz",
+    "physical_track": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_real/Practice1126b.npz",
+    "nominal_map_sha256": "52d41623b2cc27cae3031e6a9df9ae609e6350a0a7bc779777ed067addf23908",
+    "physical_map_sha256": "52d41623b2cc27cae3031e6a9df9ae609e6350a0a7bc779777ed067addf23908",
+    "opponent_start_fraction": 0.2,
+    "opponent_cap": 2.0,
+    "opponent_collision": true,
+    "occluded_frames": 127,
+    "occluded_beams": 6603,
+    "opponent_wall_overlap_frames": 0,
+    "scenario_raster_valid": true,
+    "minimum_center_distance_m": 0.6018637204316387,
+    "qualification": "Scripted kinematic same-direction traffic, bounded longitudinal response and raster-wall occlusion; actual ego dynamics and box-overlap collision. Opponent has no reactive policy or tire dynamics. Shared scan includes calibrated sensor augmentation once; exact nominal map/true initialization remain favorable assumptions. Synthetic preview noise is bypassed in this diagnostic; actual localizer supplies preview."
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "stored_reference_dry_run_exit": 0,
+  "full_scope_incomplete_rejected_exit": 2,
+  "tampered_dependency_rejected": true,
+  "syntax": "pass",
+  "training_started": false
+}

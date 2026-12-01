@@ -1,5 +1,7 @@
 # Learning start brief, 2026-11-28
 
+Update 2026-12-01: see `pretraining_brief_1201.md` and `reference_decisions_1201.json` for completed regular/open/short reference rejection decisions, the source-clearance gate fix, and the stronger restart audit. Stored-reference PPO30 readiness and full traffic/localization rollout readiness remain distinct; the latter is false.
+
 ## Decision and scope
 
 The target is high two-lap completion **and** low lap time across several course families, with particular attention to hairpin entry/exit, fast stable straights, and recovery from localization trouble. The 2025 course is a known example, not the final competition track. Qualifying and final course maps can be refined after disclosure (about 14 and 2 days before their events, respectively). On a changed physical course, keep the nominal mapped reference fixed and expose the change through physical occupancy/sensor input; never leak a reoptimized true map to the policy.
