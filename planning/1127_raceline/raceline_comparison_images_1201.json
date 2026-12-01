@@ -1,0 +1,16 @@
+[
+  {
+    "image": "planning/1127_raceline/raceline_comparison_2025_1201.png",
+    "source_sha256": "473acb1ec1a6c45fddb2737fde0d5f5a3495cdd2e0bea54abb3fe0019abc4a72",
+    "candidate_sha256": "203b9d2515c9a8b69baa912a2b0b2efb26def9546c12e6632bddd6991ea03a63",
+    "stage": "generic visibility straightening; before joint NLP refinement",
+    "reference_promoted": false
+  },
+  {
+    "image": "planning/1127_raceline/raceline_comparison_practice_1201.png",
+    "source_sha256": "52d41623b2cc27cae3031e6a9df9ae609e6350a0a7bc779777ed067addf23908",
+    "candidate_sha256": "c69476a8f8e12ee0ec990ee54d5f19f997f8c0d6809e43559193acf1c66d7b81",
+    "stage": "generic visibility straightening; before joint NLP refinement",
+    "reference_promoted": false
+  }
+]
