@@ -36,6 +36,8 @@ SV_MAX = 2.65         # [rad/s] steering servo speed (configs/task/dynamic.yaml)
 RATE_SHARE = 0.7
 LIMITS = dict(v_min=0.5, v_max=8.0, a_lat=6.0, a_acc=2.9, a_brake=3.7)   # = expert / preview speed table (11/26)
 FINE = 0.1            # [m] line spacing (as the stored race lines)
+BODY_LON = (-0.31, 0.0, 0.29)   # [m] body sample points from the line point (car 0.60 m long, utils body screen)
+BODY_LAT = (-0.15, 0.0, 0.15)   # [m] (car 0.30 m wide)
 KNOT = 0.5            # [m] offset variables spacing (finest)
 SCALES = (2.0, 1.0, 0.5)   # [m] coarse-to-fine knot spacings
 
@@ -116,6 +118,9 @@ class Problem:
         T = lambda a: torch.as_tensor(a, dtype=torch.float64)
         self.tc, self.tn = T(center), T(normal)
         self.tlo, self.thi = T(lo), T(hi)
+        # wall-distance map for the body footprint (bilinear, differentiable): (1, 1, H, W)
+        self.tdist = T(self.dist)[None, None]
+        self.body_clear = clearance - 0.15                    # body side to wall (0.30 m for the default 0.45)
         self.set_knots(knot)
         self.kmax = np.tan(STEER_SHARE * MAX_STEER) / WHEELBASE
 
@@ -195,6 +200,22 @@ class Problem:
         v2 = torch.minimum(torch.minimum(v2lat, fwd), bwd)
         return torch.sqrt(torch.clamp(v2, lim['v_min'] ** 2, None))
 
+    def _body_penalty(self, xy):
+        '''the car body (0.60 x 0.30 m, 3 x 3 points along / across the line heading) keeps body_clear from walls:
+           in tight turns the corners swing out although the center line keeps its clearance (11/26 hall maps)'''
+        torch = self.torch
+        t = torch.roll(xy, -1, 0) - torch.roll(xy, 1, 0)
+        t = t / torch.linalg.norm(t, dim=1, keepdim=True).clamp(min=1e-9)
+        nrm = torch.stack([-t[:, 1], t[:, 0]], 1)
+        pts = torch.cat([xy + u * t + w * nrm for u in BODY_LON for w in BODY_LAT])          # (9N, 2)
+        H, W = self.dist.shape
+        gx = (pts[:, 0] - self.origin[0]) / self.res / W * 2 - 1
+        gy = (pts[:, 1] - self.origin[1]) / self.res / H * 2 - 1
+        grid = torch.stack([gx, gy], 1)[None, None]                                          # (1, 1, 9N, 2)
+        d = torch.nn.functional.grid_sample(self.tdist, grid, mode='bilinear', align_corners=False,
+                                            padding_mode='zeros')[0, 0, 0]
+        return torch.sum(torch.relu(self.body_clear - d) ** 2) / 9.0
+
     def objective(self, n_knots_t, with_terms=False):
         torch = self.torch
         n = self.tB @ n_knots_t
@@ -211,9 +232,10 @@ class Problem:
         ddelta = (torch.roll(delta, -1, 0) - delta) / seg.clamp(min=1e-4)
         rate = torch.sum(torch.relu(ddelta.abs() * v - RATE_SHARE * SV_MAX) ** 2) * FINE
         smooth = torch.sum((torch.roll(n_knots_t, 1) - 2 * n_knots_t + torch.roll(n_knots_t, -1)) ** 2)
-        J = T + 2000.0 * wall + 50.0 * lock + 0.5 * rate + 1e-3 * smooth
+        body = self._body_penalty(xy)
+        J = T + 2000.0 * wall + 2000.0 * body + 50.0 * lock + 0.5 * rate + 1e-3 * smooth
         if with_terms:
-            return J, dict(T=float(T), wall=float(wall), lock=float(lock), rate=float(rate))
+            return J, dict(T=float(T), wall=float(wall), body=float(body), lock=float(lock), rate=float(rate))
         return J
 
     def solve(self, x0, iters=3000, restarts=3, sigma=0.0, m=8, seed=0):
@@ -273,7 +295,7 @@ class Problem:
         # body footprint (0.60 x 0.30 m) corners and edges
         from utils.raceline import tangents_normals
         t, nn = tangents_normals(p)
-        body = np.array([(u, w) for u in (-0.31, 0.0, 0.29) for w in (-0.15, 0.0, 0.15)])
+        body = np.array([(u, w) for u in BODY_LON for w in BODY_LAT])
         pts = p[:, None] + t[:, None] * body[None, :, 0, None] + nn[:, None] * body[None, :, 1, None]
         bij = np.floor((pts - self.origin) / self.res).astype(int)
         bij[..., 0] = np.clip(bij[..., 0], 0, W - 1)
@@ -319,8 +341,9 @@ def optimize_track(path, clearance=CLEARANCE, limits=LIMITS, extra=(), iters=300
         if ok and (best is None or res['lap_s'] < best[0]['lap_s']):
             best = (res, p, name)
     out['seconds'] = time.time() - t0
-    if best is None:
-        out['best'] = None
+    if best is None:                       # nothing meets the hard limits (e.g. a turn tighter than the lock allows):
+        out['best'] = None                 # keep the stored line; the caller copies it unchanged
+        out['kept_stored'] = True
         return out, None
     out['best'] = dict(start=best[2], **best[0])
     return out, best[1]
@@ -330,20 +353,27 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('tracks', nargs='+')
     ap.add_argument('--out', required=True, help='output dir: <name>.npz (source track with the new raceline) + report.json')
-    ap.add_argument('--a_lat', type=float, default=LIMITS['a_lat'])
+    ap.add_argument('--a_lat', type=float, default=LIMITS['a_lat'], help='[m/s^2] cornering (training speed table: 6.0)')
+    ap.add_argument('--a_acc', type=float, default=LIMITS['a_acc'], help='[m/s^2] acceleration (11/24 car 2.7-3.0, not a limit test)')
+    ap.add_argument('--a_brake', type=float, default=LIMITS['a_brake'], help='[m/s^2] braking (11/24 car 3.4-4.2, wheels locked)')
+    ap.add_argument('--v_max', type=float, default=LIMITS['v_max'], help='[m/s] speed cap')
     ap.add_argument('--clearance', type=float, default=CLEARANCE)
     ap.add_argument('--steer_share', type=float, default=STEER_SHARE, help='share of full lock allowed (0.5 m curvature)')
     ap.add_argument('--iters', type=int, default=3000)
     ap.add_argument('--extra', nargs='*', default=[], help='extra start lines (same map), e.g. Codex candidates')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    lim = dict(LIMITS, a_lat=a.a_lat)
+    lim = dict(LIMITS, a_lat=a.a_lat, a_acc=a.a_acc, a_brake=a.a_brake, v_max=a.v_max)   # must equal the training speed table
     globals()['STEER_SHARE'] = a.steer_share          # read by Problem (kmax)
     rep = dict(limits=lim, clearance=a.clearance, steer_share=a.steer_share, rate_share=RATE_SHARE, tracks=[])
     for t in a.tracks:
         print(os.path.basename(t), flush=True)
         r, line = optimize_track(t, a.clearance, lim, a.extra if len(a.tracks) == 1 else (), a.iters)
         rep['tracks'].append(r)
+        if line is None:
+            import shutil
+            shutil.copy(t, os.path.join(a.out, os.path.basename(t)))
+            print('  -> no line meets the limits: stored line kept', flush=True)
         if line is not None:
             z = np.load(t)
             d = {k: z[k] for k in z.files}
