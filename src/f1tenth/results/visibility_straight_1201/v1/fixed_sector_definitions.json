@@ -1,0 +1,92 @@
+{
+  "tracks": [
+    {
+      "source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_hall/Course2025_s57_w3025.npz",
+      "source_sha256": "473acb1ec1a6c45fddb2737fde0d5f5a3495cdd2e0bea54abb3fe0019abc4a72",
+      "straight_sectors": [
+        {
+          "id": 0,
+          "start_m": 4.296645650832747,
+          "length_m": 6.894617439708361
+        },
+        {
+          "id": 1,
+          "start_m": 52.25920175315177,
+          "length_m": 3.297425732034433
+        },
+        {
+          "id": 2,
+          "start_m": 16.78689463581166,
+          "length_m": 2.897737764515108
+        },
+        {
+          "id": 3,
+          "start_m": 34.27324321478214,
+          "length_m": 2.3981278051159514
+        }
+      ]
+    },
+    {
+      "source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_real/Practice1126b.npz",
+      "source_sha256": "52d41623b2cc27cae3031e6a9df9ae609e6350a0a7bc779777ed067addf23908",
+      "straight_sectors": [
+        {
+          "id": 0,
+          "start_m": 24.58293785304125,
+          "length_m": 6.695352992494976
+        },
+        {
+          "id": 1,
+          "start_m": 7.7945900509643,
+          "length_m": 6.695352992494976
+        }
+      ]
+    },
+    {
+      "source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_gen/Oschersleben_rev.npz",
+      "source_sha256": "7ff7d3a1b7560b98b9244dc0b9bb8d979fd5a7aed854d1813b387e7d374d8be7",
+      "straight_sectors": [
+        {
+          "id": 0,
+          "start_m": 233.9394834925804,
+          "length_m": 48.40817016263742
+        },
+        {
+          "id": 1,
+          "start_m": 69.51173194841529,
+          "length_m": 38.20644835150308
+        },
+        {
+          "id": 2,
+          "start_m": 161.32722824862427,
+          "length_m": 23.203916276305538
+        },
+        {
+          "id": 3,
+          "start_m": 196.43315330458654,
+          "length_m": 18.603139773244955
+        },
+        {
+          "id": 4,
+          "start_m": 41.10693788604127,
+          "length_m": 17.20290344622652
+        },
+        {
+          "id": 5,
+          "start_m": 119.82022284057773,
+          "length_m": 11.301907496648818
+        },
+        {
+          "id": 6,
+          "start_m": 143.2241728778859,
+          "length_m": 8.501434842611943
+        },
+        {
+          "id": 7,
+          "start_m": 30.205097911397722,
+          "length_m": 5.5009284275724335
+        }
+      ]
+    }
+  ]
+}

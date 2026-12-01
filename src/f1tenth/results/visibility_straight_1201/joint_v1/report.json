@@ -1,0 +1,135 @@
+{
+  "status": "complete_not_applied",
+  "circle_check": {
+    "status": "pass",
+    "analytic_circle_time_s": 4.487989505128276,
+    "solve": {
+      "solver_success": true,
+      "message": "Optimization terminated successfully",
+      "iterations": 2,
+      "seconds": 0.44609642028808594,
+      "feasibility_warmstart_squared_violation": 0.0,
+      "returned_best_feasible": true,
+      "model_lap_time_s": 4.487988428638836,
+      "minimum_scaled_constraint": -9.60916158421199e-07,
+      "collocation_feasible": true,
+      "constraint_minima": {
+        "ellipse_start": -9.60916158421199e-07,
+        "ellipse_end": -9.605307765836457e-07,
+        "steering": 0.9094577945536939,
+        "steering_rate": 0.9603999999979442,
+        "path_derivative": 0.34871678350311647,
+        "forward_progress": 0.8999999999999995
+      }
+    },
+    "objective_gradient_max_absolute_error": 4.2300760116908975e-11
+  },
+  "tracks": [
+    {
+      "source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_hall/Course2025_s57_w3025.npz",
+      "source_sha256": "473acb1ec1a6c45fddb2737fde0d5f5a3495cdd2e0bea54abb3fe0019abc4a72",
+      "limits": {
+        "v_min": 0.5,
+        "v_max": 8.0,
+        "a_lat": 6.0,
+        "a_acc": 2.9,
+        "a_brake": 3.7,
+        "wheelbase": 0.34,
+        "steer": 0.5,
+        "rate": 2.65
+      },
+      "candidates": {
+        "joint_from_stored": {
+          "solver_success": false,
+          "message": "Iteration limit reached",
+          "iterations": 40,
+          "seconds": 79.86055445671082,
+          "feasibility_warmstart_squared_violation": 258.14441797038785,
+          "returned_best_feasible": true,
+          "model_lap_time_s": 15.16343065118185,
+          "minimum_scaled_constraint": -9.280862965921344e-07,
+          "collocation_feasible": true,
+          "constraint_minima": {
+            "ellipse_start": -9.280862965921344e-07,
+            "ellipse_end": -4.847862126178271e-07,
+            "steering": -1.3238965479445142e-10,
+            "steering_rate": 0.5271272558765218,
+            "path_derivative": 0.41957254947721523,
+            "forward_progress": 0.8205816983928348,
+            "body_clearance": -2.9957206576503026e-08,
+            "straight_core_curvature": -4.337002348364649e-07
+          },
+          "dense_audit": {
+            "model_lap_time_s": 15.163381776109748,
+            "minimum_scaled_constraint": 0.06516025384605162,
+            "constraint_minima": {
+              "ellipse_start": 0.09340630149965812,
+              "ellipse_end": 0.09340630149963136,
+              "steering": 0.09729715281116669,
+              "steering_rate": 0.623237568364161,
+              "path_derivative": 0.42694180972589946,
+              "forward_progress": 0.8204422708564642,
+              "body_clearance": 0.1354680604754671,
+              "straight_core_curvature": 0.06516025384605162
+            },
+            "feasible": true,
+            "minimum_sampled_body_clearance_m": 0.3335468060475467
+          },
+          "export_audit": {
+            "spacing_mean_m": 0.09990406583387273,
+            "spacing_min_m": 0.0998189645190654,
+            "spacing_max_m": 0.09991639256113252,
+            "spacing_max_relative_error": 0.0008518303444110531,
+            "speed_geometry_aligned": true,
+            "parameterization": "uniform arc length; same original quintic and q(u)"
+          },
+          "source_legacy_plan_time_ratio": 1.1067307744385997,
+          "gross_time_quality_passed": true,
+          "export_static_audit": {
+            "sampled_poses": 2607,
+            "body_samples_per_pose": 144,
+            "poses_touching_occupied_samples": 0,
+            "minimum_body_grid_clearance_m": 0.2884441020371191,
+            "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+          },
+          "relative_clearance_gate_passed": true,
+          "eligible_for_closed_loop_review": true,
+          "sha256": "50f3e16e7e7c1699f95dafce4e8af9d077eeaa462c74476871419025811285c6",
+          "path": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/visibility_straight_1201/joint_v1/Course2025_s57_w3025/joint_from_stored/track.npz"
+        }
+      },
+      "source_legacy_plan_time_s": 13.701101479602075,
+      "requested_body_clearance_m": 0.32,
+      "source_static_audit": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "max_source_time_ratio": 2.0,
+      "coordinate_anchor": "stored",
+      "straight_core_curvature_limit": 0.005,
+      "straight_core_constraint_points": 277,
+      "straight_core_guard_m": 0.14983063310880163,
+      "straight_sector_report_sha256": "3111676c522902e13bbb7165b3a77daf8946d622b2c293078742d71475af2423",
+      "initial_reference_sha256": "203b9d2515c9a8b69baa912a2b0b2efb26def9546c12e6632bddd6991ea03a63",
+      "constraint_reserve": 0.95,
+      "geometry_knots": 72,
+      "speed_knots": 144,
+      "constraint_points": 864,
+      "effective_geometry_spacing_m": 0.75
+    }
+  ],
+  "optimizer_source_sha256": "5d37da0c288e28db09ddf82b3bd8f55a53f8f555073e5ea3b83958ad0f874727",
+  "model": "quasi-steady C4 quintic spline / longitudinal energy balance / analytic steering rate",
+  "limitations": [
+    "No global optimum certificate. No tire-slip or actuator-delay dynamics.",
+    "Combined acceleration ellipse and a_lat=6 are planning hypotheses, not measured hardware limits.",
+    "Sampled signed-distance body constraints need independent dense/static and closed-loop validation.",
+    "The fixed stored control is a spline reconstruction, not an exact original path. Infeasibility does not prove the original path infeasible.",
+    "5percent force/steering reserve and15mm body reserve tested at6x denser samples.",
+    "Parameterization derivative is bounded below by25 percent of the reference derivative to prevent nearly singular path parameterization.",
+    "Production preview and teacher do not yet consume exported speed/steering. No policy trained here."
+  ]
+}

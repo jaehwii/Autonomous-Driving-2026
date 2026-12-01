@@ -1,0 +1,10 @@
+{
+  "map_specific_coordinates": false,
+  "rotation_equivariance": "90 degree rotation: all4 detected core endpoints agree within1e-8m",
+  "family_sector_counts": {
+    "Course2025_s57_w3025": 4,
+    "Practice1126b": 2,
+    "Oschersleben_rev": 8
+  },
+  "training_started": false
+}

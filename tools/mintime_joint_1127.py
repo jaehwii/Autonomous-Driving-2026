@@ -323,6 +323,7 @@ def main():
     p.add_argument('--warmstart',help='Previous candidate with exactly matched original map and geometry/speed knots')
     p.add_argument('--initial-reference',help='Isolated raceline copy used only as a geometric/speed initialization; same nominal map required')
     p.add_argument('--straight-core-curvature',type=float,help='Optional near-zero curvature bound on fixed nominal straight cores; corners and their connecting regions remain time-optimized')
+    p.add_argument('--straight-sector-report',help='Generic visibility-search report supplying straight cores instead of centerline-curvature classification')
     p.add_argument('--starts',nargs='+',choices=['stored_geometry_control','joint_from_stored','joint_from_center','joint_warmstart'],
                    default=['stored_geometry_control','joint_from_stored','joint_from_center'])
     args=p.parse_args();os.chdir(SRC)
@@ -332,6 +333,8 @@ def main():
         raise ValueError('Expected a positive straight-core bound <=.04/m')
     if args.initial_reference and (len(args.tracks)!=1 or args.warmstart):
         raise ValueError('Initial reference needs one track and no checkpoint warmstart')
+    if args.straight_sector_report and args.straight_core_curvature is None:
+        raise ValueError('A straight-sector report requires an explicit curvature bound')
     dest=Path(args.output_dir).resolve()
     if (SRC/'installation') in dest.parents:raise ValueError('Offline results only')
     dest.mkdir(parents=True,exist_ok=False)
@@ -390,12 +393,25 @@ def main():
         if args.straight_core_curvature is not None:
             from prepare_straight_references_1201 import cyclic_runs
             from utils.raceline import curvature_smooth
-            sc,sc_length=resample_closed(nominal_center,.1);sc_ds=sc_length/len(sc)
-            mask=np.zeros(len(sc),bool)
-            for indices in cyclic_runs(np.abs(curvature_smooth(sc))<.04):
-                if len(indices)*sc_ds<3.:continue
-                trim=max(1,int(np.ceil(.75/sc_ds)))
-                if len(indices)>2*trim:mask[indices[trim:-trim]]=True
+            if args.straight_sector_report:
+                visibility=json.loads(Path(args.straight_sector_report).read_text())
+                matches=[r for r in visibility['tracks'] if r['source_sha256']==source_hash]
+                if visibility['status']!='complete_not_applied' or len(matches)!=1:
+                    raise ValueError('Need one completed visibility row matching the exact source map')
+                visible=matches[0];sc,sc_length=resample_closed(arrays['raceline'].astype(float),.15)
+                assert len(sc)==visible['source_resampled_point_count']
+                sc_ds=sc_length/len(sc);mask=np.zeros(len(sc),bool)
+                for sector in visible['sectors']:
+                    ix=(sector['source_start_index']+np.arange(sector['source_point_count']))%len(sc)
+                    arc=np.r_[0,np.cumsum(np.linalg.norm(np.diff(sc[ix],axis=0),axis=1))]
+                    mask[ix[(arc>=sector['blend_m'])&(arc<=arc[-1]-sector['blend_m'])]]=True
+            else:
+                sc,sc_length=resample_closed(nominal_center,.1);sc_ds=sc_length/len(sc)
+                mask=np.zeros(len(sc),bool)
+                for indices in cyclic_runs(np.abs(curvature_smooth(sc))<.04):
+                    if len(indices)*sc_ds<3.:continue
+                    trim=max(1,int(np.ceil(.75/sc_ds)))
+                    if len(indices)>2*trim:mask[indices[trim:-trim]]=True
             if not mask.any():raise ValueError('No fixed nominal straight cores on this track')
             guarded=mask|np.roll(mask,1)|np.roll(mask,-1)
             straight_spec=dict(center=sc,mask=mask,constraint_mask=guarded,limit=args.straight_core_curvature)
@@ -429,6 +445,7 @@ def main():
                  straight_core_curvature_limit=args.straight_core_curvature,
                  straight_core_constraint_points=int(problem.straight_active.sum()) if straight_spec is not None else 0,
                  straight_core_guard_m=sc_ds if straight_spec is not None else 0.,
+                 straight_sector_report_sha256=hashlib.sha256(Path(args.straight_sector_report).read_bytes()).hexdigest() if args.straight_sector_report else None,
                  initial_reference_sha256=hashlib.sha256(Path(args.initial_reference).read_bytes()).hexdigest() if args.initial_reference else None,
                  constraint_reserve=args.constraint_reserve,
                  geometry_knots=len(c),speed_knots=problem.m,constraint_points=problem.eval_m,

@@ -1,0 +1,131 @@
+{
+  "status": "complete_not_applied",
+  "training_started": false,
+  "generator_sha256": "b414051d4e0c2d317856e9a7f4d8b7226f174737fa133bf8b0ae4bcd7d598797",
+  "tracks": [
+    {
+      "source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/visibility_straight_1201/rotated_course.npz",
+      "source_sha256": "41c52266f5b6af686d131ed8d4def1ab16f8bfccdfb5d8de08cfb12a14c491e7",
+      "limits": {
+        "a_lat": 6.0,
+        "a_acc": 2.9,
+        "a_brake": 3.7
+      },
+      "source_static": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "sectors": [
+        {
+          "id": 0,
+          "source_start_index": 10,
+          "source_point_count": 81,
+          "length_m": 11.986382698664306,
+          "straight_core_length_m": 6.986382698664306,
+          "straight_core_start": [
+            4.706540781321379,
+            -9.166276403540564
+          ],
+          "straight_core_end": [
+            11.584624368427999,
+            -9.433427423484625
+          ],
+          "straight_core_max_line_error_m": 1.6158949178723958e-15,
+          "direction": [
+            0.9992465442865498,
+            -0.03881164427576066
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 13.763191157117387
+        },
+        {
+          "id": 1,
+          "source_start_index": 320,
+          "source_point_count": 41,
+          "length_m": 5.99312788302996,
+          "straight_core_length_m": 3.2962203356664777,
+          "straight_core_start": [
+            1.031269743700419,
+            -3.3194359427279356
+          ],
+          "straight_core_end": [
+            0.9699994591579694,
+            -6.45812800320926
+          ],
+          "straight_core_max_line_error_m": 2.8102520310824275e-16,
+          "direction": [
+            -0.01951724241429804,
+            -0.9998095204830475
+          ],
+          "blend_m": 1.348453773681741,
+          "predicted_lap_s": 13.685430440864891
+        },
+        {
+          "id": 2,
+          "source_start_index": 100,
+          "source_point_count": 41,
+          "length_m": 5.993150616094108,
+          "straight_core_length_m": 3.2962328388517594,
+          "straight_core_start": [
+            15.330345791356065,
+            -6.386096815992165
+          ],
+          "straight_core_end": [
+            15.360341600575346,
+            -3.3972947674126908
+          ],
+          "straight_core_max_line_error_m": 1.4224732503009818e-15,
+          "direction": [
+            0.010035558801871246,
+            0.9999496425118287
+          ],
+          "blend_m": 1.3484588886211744,
+          "predicted_lap_s": 13.776220396303858
+        },
+        {
+          "id": 3,
+          "source_start_index": 215,
+          "source_point_count": 31,
+          "length_m": 4.494724545271413,
+          "straight_core_length_m": 2.472098499899277,
+          "straight_core_start": [
+            11.52785620085152,
+            -4.379775180899035
+          ],
+          "straight_core_end": [
+            9.13467238690086,
+            -4.468786899544508
+          ],
+          "straight_core_max_line_error_m": 6.453171330633722e-16,
+          "direction": [
+            -0.9993090256078007,
+            -0.03716814952063546
+          ],
+          "blend_m": 1.0113130226860678,
+          "predicted_lap_s": 13.784280707171158
+        }
+      ],
+      "source_resampled_point_count": 359,
+      "candidates": {
+        "visible_straights": {
+          "path": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/visibility_straight_1201/rotated_check/rotated_course/track.npz",
+          "sha256": "9767ca745a03940172bcd828a3a8a48160b78d6a4cc0f491e7067d4931963b57",
+          "eligible_for_closed_loop_review": true,
+          "static": {
+            "sampled_poses": 2695,
+            "body_samples_per_pose": 144,
+            "poses_touching_occupied_samples": 0,
+            "minimum_body_grid_clearance_m": 0.32,
+            "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+          },
+          "model_lap_time_s": 13.8780719911102,
+          "source_model_lap_time_s": 13.652994148438099
+        }
+      }
+    }
+  ],
+  "qualification": "Generic orientation-independent corridor search, no map coordinates/IDs. Approximate local proposal ranking; no global minimum-time or dynamic-safety certificate."
+}

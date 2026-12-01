@@ -1,0 +1,421 @@
+{
+  "status": "complete_not_applied",
+  "training_started": false,
+  "generator_sha256": "b414051d4e0c2d317856e9a7f4d8b7226f174737fa133bf8b0ae4bcd7d598797",
+  "tracks": [
+    {
+      "source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_hall/Course2025_s57_w3025.npz",
+      "source_sha256": "473acb1ec1a6c45fddb2737fde0d5f5a3495cdd2e0bea54abb3fe0019abc4a72",
+      "limits": {
+        "a_lat": 6.0,
+        "a_acc": 2.9,
+        "a_brake": 3.7
+      },
+      "source_static": {
+        "sampled_poses": 2689,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.32,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "sectors": [
+        {
+          "id": 0,
+          "source_start_index": 10,
+          "source_point_count": 81,
+          "length_m": 11.986382698664306,
+          "straight_core_length_m": 6.986382698664306,
+          "straight_core_start": [
+            9.166276403540564,
+            4.706540781321379
+          ],
+          "straight_core_end": [
+            9.433427423484625,
+            11.584624368427999
+          ],
+          "straight_core_max_line_error_m": 1.6158949178723958e-15,
+          "direction": [
+            0.03881164427576066,
+            0.9992465442865498
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 13.763191157117387
+        },
+        {
+          "id": 1,
+          "source_start_index": 320,
+          "source_point_count": 41,
+          "length_m": 5.99312788302996,
+          "straight_core_length_m": 3.2962203356664777,
+          "straight_core_start": [
+            3.3194359427279356,
+            1.031269743700419
+          ],
+          "straight_core_end": [
+            6.45812800320926,
+            0.9699994591579694
+          ],
+          "straight_core_max_line_error_m": 2.0816681711721685e-16,
+          "direction": [
+            0.9998095204830476,
+            -0.019517242414298048
+          ],
+          "blend_m": 1.348453773681741,
+          "predicted_lap_s": 13.685430440864891
+        },
+        {
+          "id": 2,
+          "source_start_index": 100,
+          "source_point_count": 41,
+          "length_m": 5.993150616094108,
+          "straight_core_length_m": 3.2962328388517594,
+          "straight_core_start": [
+            6.386096815992166,
+            15.330345791356065
+          ],
+          "straight_core_end": [
+            3.3972947674126908,
+            15.360341600575346
+          ],
+          "straight_core_max_line_error_m": 1.5439038936193583e-15,
+          "direction": [
+            -0.9999496425118288,
+            0.01003555880187125
+          ],
+          "blend_m": 1.3484588886211744,
+          "predicted_lap_s": 13.776220396303858
+        },
+        {
+          "id": 3,
+          "source_start_index": 215,
+          "source_point_count": 31,
+          "length_m": 4.494724545271413,
+          "straight_core_length_m": 2.472098499899277,
+          "straight_core_start": [
+            4.379775180899035,
+            11.52785620085152
+          ],
+          "straight_core_end": [
+            4.468786899544508,
+            9.13467238690086
+          ],
+          "straight_core_max_line_error_m": 6.938893903907228e-16,
+          "direction": [
+            0.03716814952063542,
+            -0.9993090256078004
+          ],
+          "blend_m": 1.0113130226860678,
+          "predicted_lap_s": 13.784280707171158
+        }
+      ],
+      "source_resampled_point_count": 359,
+      "candidates": {
+        "visible_straights": {
+          "path": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/visibility_straight_1201/v1/Course2025_s57_w3025/track.npz",
+          "sha256": "203b9d2515c9a8b69baa912a2b0b2efb26def9546c12e6632bddd6991ea03a63",
+          "eligible_for_closed_loop_review": true,
+          "static": {
+            "sampled_poses": 2695,
+            "body_samples_per_pose": 144,
+            "poses_touching_occupied_samples": 0,
+            "minimum_body_grid_clearance_m": 0.32,
+            "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+          },
+          "model_lap_time_s": 13.878071991110197,
+          "source_model_lap_time_s": 13.652994148438099
+        }
+      }
+    },
+    {
+      "source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_real/Practice1126b.npz",
+      "source_sha256": "52d41623b2cc27cae3031e6a9df9ae609e6350a0a7bc779777ed067addf23908",
+      "limits": {
+        "a_lat": 6.0,
+        "a_acc": 2.9,
+        "a_brake": 3.7
+      },
+      "source_static": {
+        "sampled_poses": 1481,
+        "body_samples_per_pose": 325,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.30000000000000004,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "sectors": [
+        {
+          "id": 0,
+          "source_start_index": 120,
+          "source_point_count": 79,
+          "length_m": 11.670307113775939,
+          "straight_core_length_m": 6.670307113775939,
+          "straight_core_start": [
+            -9.035357626209148,
+            -0.15584759089566577
+          ],
+          "straight_core_end": [
+            -2.4569257674619602,
+            -0.3115894695116669
+          ],
+          "straight_core_max_line_error_m": 5.551115123125783e-17,
+          "direction": [
+            0.9997198739188521,
+            -0.023667988754317706
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 6.82805569714691
+        },
+        {
+          "id": 1,
+          "source_start_index": 20,
+          "source_point_count": 79,
+          "length_m": 11.670239567031782,
+          "straight_core_length_m": 6.670239567031782,
+          "straight_core_start": [
+            -2.088906133200467,
+            2.807862780659618
+          ],
+          "straight_core_end": [
+            -8.520129982586388,
+            3.3110912791702454
+          ],
+          "straight_core_max_line_error_m": 2.7755575615628914e-16,
+          "direction": [
+            -0.9969526348948226,
+            0.07800925442709311
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 6.887064370014289
+        }
+      ],
+      "source_resampled_point_count": 198,
+      "candidates": {
+        "visible_straights": {
+          "path": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/visibility_straight_1201/v1/Practice1126b/track.npz",
+          "sha256": "c69476a8f8e12ee0ec990ee54d5f19f997f8c0d6809e43559193acf1c66d7b81",
+          "eligible_for_closed_loop_review": true,
+          "static": {
+            "sampled_poses": 1483,
+            "body_samples_per_pose": 325,
+            "poses_touching_occupied_samples": 0,
+            "minimum_body_grid_clearance_m": 0.29154759474226505,
+            "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+          },
+          "model_lap_time_s": 6.927004694151988,
+          "source_model_lap_time_s": 6.8652837152085695
+        }
+      }
+    },
+    {
+      "source": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation/maps_gen/Oschersleben_rev.npz",
+      "source_sha256": "7ff7d3a1b7560b98b9244dc0b9bb8d979fd5a7aed854d1813b387e7d374d8be7",
+      "limits": {
+        "a_lat": 6.0,
+        "a_acc": 2.9,
+        "a_brake": 3.7
+      },
+      "source_static": {
+        "sampled_poses": 12626,
+        "body_samples_per_pose": 144,
+        "poses_touching_occupied_samples": 0,
+        "minimum_body_grid_clearance_m": 0.35777087639996635,
+        "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+      },
+      "sectors": [
+        {
+          "id": 0,
+          "source_start_index": 1485,
+          "source_point_count": 360,
+          "length_m": 53.86499657125974,
+          "straight_core_length_m": 48.86499657125974,
+          "straight_core_start": [
+            -25.678813424270995,
+            7.893126852337238
+          ],
+          "straight_core_end": [
+            20.80088308908656,
+            -6.070423828749551
+          ],
+          "straight_core_max_line_error_m": 3.552713678800501e-15,
+          "direction": [
+            0.9577148229586882,
+            -0.28771916495987615
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 38.56773122633215
+        },
+        {
+          "id": 1,
+          "source_start_index": 435,
+          "source_point_count": 290,
+          "length_m": 43.36207208323076,
+          "straight_core_length_m": 38.36207208323076,
+          "straight_core_start": [
+            -2.9602184940950966,
+            19.0484940332289
+          ],
+          "straight_core_end": [
+            -40.43778879956278,
+            25.824661307565336
+          ],
+          "straight_core_max_line_error_m": 3.552713678800501e-15,
+          "direction": [
+            -0.9840447499282043,
+            0.17792113460389575
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 39.58028842821603
+        },
+        {
+          "id": 2,
+          "source_start_index": 1025,
+          "source_point_count": 190,
+          "length_m": 28.357892411665215,
+          "straight_core_length_m": 23.357892411665215,
+          "straight_core_start": [
+            -35.28918698430403,
+            20.291931409838387
+          ],
+          "straight_core_end": [
+            -12.465031981620793,
+            17.195228873105734
+          ],
+          "straight_core_max_line_error_m": 2.192690473634684e-15,
+          "direction": [
+            0.9909210910512066,
+            -0.1344447518867364
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 40.91195394089209
+        },
+        {
+          "id": 3,
+          "source_start_index": 1250,
+          "source_point_count": 160,
+          "length_m": 23.85652487891787,
+          "straight_core_length_m": 18.85652487891787,
+          "straight_core_start": [
+            -12.423605878159426,
+            10.206400313013011
+          ],
+          "straight_core_end": [
+            -30.856703052596366,
+            12.450989613225017
+          ],
+          "straight_core_max_line_error_m": 1.3600232051658168e-15,
+          "direction": [
+            -0.9926675359212761,
+            0.12087664426175171
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 41.72980606228213
+        },
+        {
+          "id": 4,
+          "source_start_index": 250,
+          "source_point_count": 150,
+          "length_m": 22.356130315211143,
+          "straight_core_length_m": 17.356130315211143,
+          "straight_core_start": [
+            20.645092845589346,
+            8.350812602415077
+          ],
+          "straight_core_end": [
+            4.037029427926382,
+            11.87142133670609
+          ],
+          "straight_core_max_line_error_m": 1.3322676295501878e-15,
+          "direction": [
+            -0.978261781574807,
+            0.20737378501171408
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 43.04516255201299
+        },
+        {
+          "id": 5,
+          "source_start_index": 765,
+          "source_point_count": 110,
+          "length_m": 16.354487621270565,
+          "straight_core_length_m": 11.354487621270565,
+          "straight_core_start": [
+            -47.00196961197707,
+            17.50428022032671
+          ],
+          "straight_core_end": [
+            -47.915247302120335,
+            6.476629111477497
+          ],
+          "straight_core_max_line_error_m": 6.217248937900877e-15,
+          "direction": [
+            -0.08253450956258533,
+            -0.9965882072005788
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 44.04780322079576
+        },
+        {
+          "id": 6,
+          "source_start_index": 910,
+          "source_point_count": 90,
+          "length_m": 13.35354231854228,
+          "straight_core_length_m": 8.35354231854228,
+          "straight_core_start": [
+            -41.37683086471553,
+            5.775042053127303
+          ],
+          "straight_core_end": [
+            -41.856614540785415,
+            13.933977999859868
+          ],
+          "straight_core_max_line_error_m": 4.163336342344337e-15,
+          "direction": [
+            -0.05870327706448216,
+            0.9982754756388091
+          ],
+          "blend_m": 2.5,
+          "predicted_lap_s": 44.83450457414966
+        },
+        {
+          "id": 7,
+          "source_start_index": 180,
+          "source_point_count": 70,
+          "length_m": 10.35286238921649,
+          "straight_core_length_m": 5.694074314069069,
+          "straight_core_start": [
+            24.694893115095656,
+            -1.4337300875078383
+          ],
+          "straight_core_end": [
+            23.235449953431477,
+            3.8972848750509264
+          ],
+          "straight_core_max_line_error_m": 1.8596235662471372e-15,
+          "direction": [
+            -0.26404852602100637,
+            0.9645093964841058
+          ],
+          "blend_m": 2.3293940375737106,
+          "predicted_lap_s": 45.08273664685851
+        }
+      ],
+      "source_resampled_point_count": 1683,
+      "candidates": {
+        "visible_straights": {
+          "path": "/home/daehyeok/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/results/visibility_straight_1201/v1/Oschersleben_rev/track.npz",
+          "sha256": "14631cada8e7639c4485f09e8e2c69ca1c0c61b3d94b8dd60e421ffccf369760",
+          "eligible_for_closed_loop_review": true,
+          "static": {
+            "sampled_poses": 12682,
+            "body_samples_per_pose": 144,
+            "poses_touching_occupied_samples": 0,
+            "minimum_body_grid_clearance_m": 0.32,
+            "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+          },
+          "model_lap_time_s": 45.53947745504216,
+          "source_model_lap_time_s": 37.44435792649292
+        }
+      }
+    }
+  ],
+  "qualification": "Generic orientation-independent corridor search, no map coordinates/IDs. Approximate local proposal ranking; no global minimum-time or dynamic-safety certificate."
+}
