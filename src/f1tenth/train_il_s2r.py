@@ -86,7 +86,9 @@ def expert_kwargs(env):
     return dict(EXPERT, a_lat=share * grip, a_acc=a_max, a_brake=min(a_brk, share * grip),
                 a_lat_steer=steer_share * grip, steer_speed_mode=cfg.get('steer_speed_mode', EXPERT_STEER_SPEED_MODE),
                 lad_off_gain=EXPERT_LAD_OFF_GAIN, sim_agent=env._env.unwrapped.sim.agents[0],
-                corner_lad_cap=cfg.get('corner_lad_cap'), corner_lad_kappa=cfg.get('corner_lad_kappa', 0.5))
+                corner_lad_cap=cfg.get('corner_lad_cap'), corner_lad_kappa=cfg.get('corner_lad_kappa', 0.5),
+                merge_deadband=cfg.get('merge_deadband', 0.0), merge_power=cfg.get('merge_power', 1.0),
+                merge_dist_straight=cfg.get('merge_dist_straight'))
 STEER_LOSS_WEIGHT = 2.0         # steering errors matter more than speed errors
 
 

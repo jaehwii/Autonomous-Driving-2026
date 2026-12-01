@@ -38,13 +38,15 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, 'installation'))
 import numpy as np
 
-TEST_DIR = os.path.join(HERE, 'installation', 'maps_open_test')
+# F1_TRACK_DIR (utils/track_gen.GEN_DIR) moves every track family; the open-space sets sit next to maps_gen (12/01)
+_ROOT = os.path.dirname(os.environ['F1_TRACK_DIR']) if os.environ.get('F1_TRACK_DIR') else os.path.join(HERE, 'installation')
+TEST_DIR = os.path.join(_ROOT, 'maps_open_test')
 EVAL_MAPS = ['Sochi', 'IMS', 'Catalunya', 'Zandvoort', 'Silverstone', 'SaoPaulo',
              'YasMarina', 'MoscowRaceway', 'Shanghai', 'MexicoCity', 'Montreal']
 SEEDS = (901, 902)                     # training uses 100-115 (maps_gen) and 200-203 (maps_open_train)
 # training tracks of the same kind (train_ppo_s2r.py --open_train_share): ALL maps, other seeds, so the test
 # tracks above stay unseen; seeds 200-201 at the 'big' level, 202-203 at the 'train' level with a bay at every corner
-TRAIN_DIR = os.path.join(HERE, 'installation', 'maps_open_train')
+TRAIN_DIR = os.path.join(_ROOT, 'maps_open_train')
 TRAIN_SEEDS = {200: 'big', 201: 'big', 202: 'train', 203: 'train'}
 LEVELS = {
     'none':  dict(RUNOFF_PROB=0.0),         # control: the same corridors without any run-off

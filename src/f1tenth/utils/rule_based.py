@@ -379,7 +379,8 @@ class RacelinePlanner:
                  max_steer=0.497, lad_base=0.6, lad_gain=0.22, sv_max=2.65, merge_dist=0.6, max_steer_left=None,
                  max_steer_right=None, sim_agent=None,
                  merge_speed=2.0, a_lat_steer=None, steer_speed_mode='cap', lad_off_gain=0.0,
-                 corner_lad_cap=None, corner_lad_kappa=0.5):
+                 corner_lad_cap=None, corner_lad_kappa=0.5, merge_deadband=0.0, merge_power=1.0,
+                 merge_dist_straight=None, straight_kappa=0.15, straight_ahead=3.0):
         from utils.raceline import speed_profile
         self.merge_dist = merge_dist
         # far from the line the expert slows towards this, not towards v_min (with min_speed 0.5 it
@@ -402,6 +403,19 @@ class RacelinePlanner:
         # 'off':  no steering-based limit
         self.steer_speed_mode = steer_speed_mode if a_lat_steer else 'off'
         self.merged = False
+        # [m] (12/01) once the car is on the line (within START_MERGE_DIST, heading along it), tracking errors up to
+        # this do not slow it (the merge slowdown is for the start and real disturbances). 0 = old behaviour: the
+        # everyday ~0.1 m error alone kept the commanded speed ~0.4 m/s below the plan (89 % of steps, 2025 course)
+        self.merge_deadband = float(merge_deadband)
+        # slowdown shape (12/01): factor 1 - (e / merge_dist)^power. 1 = old (linear: 0.1 m error -> 17 % of the
+        # speed above merge_speed); 2 keeps a 0.1 m error at ~3 % while 0.4 m still gives ~45 %
+        self.merge_power = float(merge_power)
+        # (12/01) on straights (|curvature| < straight_kappa over the next straight_ahead m) the slowdown uses this
+        # wider distance instead of merge_dist: a small offset on a straight is harmless and the speed is highest
+        # there; in corners the slowdown stays (it catches the car running wide at the exit). None = off
+        self.merge_dist_straight = merge_dist_straight
+        self.straight_kappa, self.straight_ahead = float(straight_kappa), float(straight_ahead)
+        self.on_line = False
         line = track.raceline
         xy = np.stack([line.xs, line.ys]).T.astype(np.float64)
         if np.linalg.norm(xy[0] - xy[-1]) < 1e-3:
@@ -426,6 +440,12 @@ class RacelinePlanner:
         # (DAgger states, disturbances) the correction is gentler instead of a sharp steer back
         self.lad_off_gain = lad_off_gain
         self.v_profile = speed_profile(xy, v_min, v_max, a_lat, a_acc, a_brake)
+        if merge_dist_straight is not None:
+            from utils.raceline import curvature_smooth
+            k = np.abs(curvature_smooth(xy, span=1.0))
+            m = max(1, int(round(self.straight_ahead / max(np.mean(np.linalg.norm(np.roll(xy, -1, 0) - xy, axis=1)), 1e-6))))
+            ahead = np.max(np.stack([np.roll(k, -j) for j in range(0, m + 1, max(1, m // 15))]), axis=0)
+            self.straight_ahead_mask = ahead < self.straight_kappa
         self.last_index = None
 
     OFF_LINE_DIST = 0.3         # [m]   'hold_off' mode: farther than this from the race line = off the line
@@ -435,6 +455,7 @@ class RacelinePlanner:
     def reset(self):
         self.last_index = None
         self.merged = False
+        self.on_line = False
 
     def _nearest_index(self, pos):
         if self.last_index is None:
@@ -491,8 +512,19 @@ class RacelinePlanner:
         speed = float(self.v_profile[(i + int(round(0.3 / self.ds))) % self.n])
         # far from the line (start on the centerline, after a disturbance): merge back slowly
         e = float(np.linalg.norm(self.xy[i] - pos))
+        if self.merge_deadband > 0 or self.merge_dist_straight is not None:
+            if not self.on_line:
+                tl = self.xy[(i + 1) % self.n] - self.xy[i - 1]
+                yaw_e = abs((np.arctan2(tl[1], tl[0]) - th + np.pi) % (2 * np.pi) - np.pi)
+                self.on_line = e < self.START_MERGE_DIST and yaw_e < self.START_MERGE_YAW
+            elif e > self.merge_dist:
+                self.on_line = False                         # pushed off the line: merge back slowly again
+        e_m = max(0.0, e - self.merge_deadband) if self.on_line else e
         mv = min(max(self.merge_speed, self.v_min), speed)
-        speed = min(speed, mv + (speed - mv) * max(0.0, 1.0 - e / self.merge_dist))
+        md = self.merge_dist
+        if self.merge_dist_straight is not None and self.on_line and self.straight_ahead_mask[i]:
+            md = float(self.merge_dist_straight)
+        speed = min(speed, mv + (speed - mv) * max(0.0, 1.0 - min(e_m / md, 1.0) ** self.merge_power))
         if self.steer_speed_mode == 'start' and not self.merged:
             t = self.xy[(i + 1) % self.n] - self.xy[i - 1]
             yaw_err = abs((np.arctan2(t[1], t[0]) - th + np.pi) % (2 * np.pi) - np.pi)

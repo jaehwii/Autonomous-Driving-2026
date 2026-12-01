@@ -63,12 +63,15 @@ def offset_bounds(center, normal, occ_free_dist, origin, res, clearance, reach=3
     H, W = occ_free_dist.shape
     offs = np.arange(-reach, reach + 1e-9, step)
     lo, hi = np.zeros(len(center)), np.zeros(len(center))
+    best_d = np.zeros(len(center))                  # largest wall distance reachable across this normal
     for i, (c, nrm) in enumerate(zip(center, normal)):
         p = c[None] + offs[:, None] * nrm[None]
         ij = np.floor((p - origin) / res).astype(int)
         ok = (ij[:, 0] >= 0) & (ij[:, 0] < W) & (ij[:, 1] >= 0) & (ij[:, 1] < H)
         d = np.zeros(len(offs))
         d[ok] = occ_free_dist[ij[ok, 1], ij[ok, 0]]
+        # the free interval connected to the centerline only (never through a wall into the next corridor)
+        best_d[i] = _connected_max(d, int(np.argmin(np.abs(offs))))
         good = d >= clearance
         if not good.any():
             k = int(np.argmax(d))
@@ -82,7 +85,21 @@ def offset_bounds(center, normal, occ_free_dist, origin, res, clearance, reach=3
         while b < len(offs) - 1 and good[b + 1]:
             b += 1
         lo[i], hi[i] = offs[a], offs[b]
+    offset_bounds.best_d = best_d
     return lo, hi
+
+
+def _connected_max(d, k0):
+    '''max of d over the run of positive values around index k0'''
+    if d[k0] <= 0:
+        return 0.0
+    a = k0
+    while a > 0 and d[a - 1] > 0:
+        a -= 1
+    b = k0
+    while b < len(d) - 1 and d[b + 1] > 0:
+        b += 1
+    return float(d[a:b + 1].max())
 
 
 def curvature_np(xy, span):
@@ -108,6 +125,8 @@ class Problem:
         self.origin = np.asarray(z['origin'][:2], float)
         self.dist = distance_transform_edt(free) * self.res
         lo, hi = offset_bounds(center, normal, self.dist, self.origin, self.res, clearance)
+        # corridors narrower than 2 x clearance: there the line can only get as far from the walls as the middle
+        self.clear_need = float(min(clearance, offset_bounds.best_d.min()))
         # inside of a tight centerline turn: offsets beyond 0.9 x its radius would fold the line
         kc = curvature_np(center, 0.5)
         rad = 0.9 / np.maximum(np.abs(kc), 1e-6)
@@ -120,7 +139,7 @@ class Problem:
         self.tlo, self.thi = T(lo), T(hi)
         # wall-distance map for the body footprint (bilinear, differentiable): (1, 1, H, W)
         self.tdist = T(self.dist)[None, None]
-        self.body_clear = clearance - 0.15                    # body side to wall (0.30 m for the default 0.45)
+        self.body_clear = self.clear_need - 0.15              # body side to wall (0.35 m at clearance 0.50; less only where the corridor is narrower)
         self.set_knots(knot)
         self.kmax = np.tan(STEER_SHARE * MAX_STEER) / WHEELBASE
 
@@ -307,12 +326,14 @@ class Problem:
                         np.sum(np.linalg.norm(np.roll(p, -1, 0) - p, axis=1))), v_mean=float(np.mean(v))), p
 
 
-def optimize_track(path, clearance=CLEARANCE, limits=LIMITS, extra=(), iters=3000, log=print):
+def optimize_track(path, clearance=CLEARANCE, limits=LIMITS, extra=(), iters=3000, log=print,
+                   starts=('centerline', 'min_curvature', 'stored')):
     z = np.load(path)
     t0 = time.time()
     prob = Problem(z, clearance, limits)
-    starts = {'centerline': np.zeros(prob.K), 'min_curvature': prob.min_curvature_start(),
-              'stored': prob.project(z['raceline'])}
+    make = {'centerline': lambda: np.zeros(prob.K), 'min_curvature': prob.min_curvature_start,
+            'stored': lambda: prob.project(z['raceline'])}
+    starts = {k: make[k]() for k in starts}
     for i, e in enumerate(extra):
         starts[f'extra{i}'] = prob.project(np.load(e)['raceline'])
     starts = {k: prob.fine(v) for k, v in starts.items()}        # as fine offsets (knot spacing changes below)
@@ -331,9 +352,10 @@ def optimize_track(path, clearance=CLEARANCE, limits=LIMITS, extra=(), iters=300
         _, terms = prob.objective(prob.torch.tensor(x), with_terms=True)
         prob.set_knots(KNOT)
         tol = prob.res / 2
-        ok = (res['clearance_m'] >= clearance - tol and res['body_clearance_m'] >= clearance - 0.15 - tol
+        need = prob.clear_need
+        ok = (res['clearance_m'] >= need - tol and res['body_clearance_m'] >= need - 0.15 - tol
               and res['max_curv'] <= prob.kmax * 1.05)
-        res.update(feasible=bool(ok), iters=int(r.nit), **{f'pen_{k}': v for k, v in terms.items() if k != 'T'})
+        res.update(feasible=bool(ok), clearance_needed=need, iters=int(r.nit), **{f'pen_{k}': v for k, v in terms.items() if k != 'T'})
         out['starts'][name] = res
         res['message'] = str(r.message)
         log(f"  {name:14s} lap {res['lap_s']:7.3f} s  clr {res['clearance_m']:.3f}  body {res['body_clearance_m']:.3f}  "
@@ -361,14 +383,20 @@ def main():
     ap.add_argument('--steer_share', type=float, default=STEER_SHARE, help='share of full lock allowed (0.5 m curvature)')
     ap.add_argument('--iters', type=int, default=3000)
     ap.add_argument('--extra', nargs='*', default=[], help='extra start lines (same map), e.g. Codex candidates')
+    ap.add_argument('--scales', nargs='+', type=float, default=None, help='coarse-to-fine knot spacings [m] (default 2 1 0.5)')
+    ap.add_argument('--starts', nargs='+', default=['centerline', 'min_curvature', 'stored'],
+                    choices=['centerline', 'min_curvature', 'stored'], help='start lines (long tracks: stored only, 1/3 time)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     lim = dict(LIMITS, a_lat=a.a_lat, a_acc=a.a_acc, a_brake=a.a_brake, v_max=a.v_max)   # must equal the training speed table
     globals()['STEER_SHARE'] = a.steer_share          # read by Problem (kmax)
+    if a.scales:
+        globals()['SCALES'] = tuple(a.scales)
+        globals()['KNOT'] = min(a.scales)
     rep = dict(limits=lim, clearance=a.clearance, steer_share=a.steer_share, rate_share=RATE_SHARE, tracks=[])
     for t in a.tracks:
         print(os.path.basename(t), flush=True)
-        r, line = optimize_track(t, a.clearance, lim, a.extra if len(a.tracks) == 1 else (), a.iters)
+        r, line = optimize_track(t, a.clearance, lim, a.extra if len(a.tracks) == 1 else (), a.iters, starts=a.starts)
         rep['tracks'].append(r)
         if line is None:
             import shutil

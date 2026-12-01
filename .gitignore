@@ -32,3 +32,4 @@ src/f1tenth/installation/maps_hall/
 src/f1tenth/installation/maps_open_test/
 src/f1tenth/installation/maps_open_train/
 src/f1tenth/expert_data*.pkl
+src/f1tenth/installation_1201/
