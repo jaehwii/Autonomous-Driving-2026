@@ -1,0 +1,11 @@
+
+== run_1202_2038: 1 autonomous segments (stats up to the first wall contact)
+  start  dur   dist  v_mean v_max v_cmd | front_min side_min side_p10 | weave Hz  rms   rate  lock% | end
+     59   4.1s  10.5m  2.57  3.83  2.71 |    0.18     0.11     0.30  |  0.96  0.085  1.22   0.0 | wall contact at 4.1s (40% of the segment against the wall)
+   localization while driving: valid 44.4% of 396 scans, 1 lost stretches (longest 5.88 s), ICP residual median -100.0 cm
+
+== total: 1 segments, 4 s / 11 m driven before any wall contact
+   wall contacts: 1/1 segments, 10.5 m per contact, 4.1 s per contact
+   mean speed 2.57 m/s (commanded 2.71), closest side wall 0.11 m, closest front 0.18 m
+   weave 0.96 Hz (median), steering RMS 0.085 rad, mean |steering rate| 1.22 rad/s, full lock 0.0% of the time
+   endings: wall contact at 4.1s (40% of the segment against the wall) x1

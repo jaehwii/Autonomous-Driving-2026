@@ -117,7 +117,11 @@ class ScanLocalizer:
                                         # people around the course (11/26 run 1655: lost 25 s); still confirmed over time
                    skid_ratio=0.6,      # odom step < this x the scan-matched step: wheels locked (braking skid, 11/24:
                                         # odom 0.3 m while the car slid 1-2 m) -> predict with the scan-matched speed
-                   explained_track=0.45)  # tracking: running mean (10 scans) of the explained share below this -> lost.
+                   ema_rate=0.3,        # weight of the newest scan in the explained running mean (was 0.1: ~10 scans)
+                   explained_track=0.6)   # tracking: running mean of the explained share below this -> lost. 12/02 run 2038:
+                                        # a pose that drifted in a fast hairpin kept 36-52 % for 1 s and stayed "valid" at 0.45,
+                                        # the preview model drove into the wall; correct poses there: 87-99 % (59-61 % briefly
+                                        # mid-hairpin). 11/24 log: correct never below 0.58 -> 0.6 hands over to the LiDAR fallback  # tracking: running mean (10 scans) of the explained share below this -> lost.
                                         # 11/24 log, correct poses: never below 0.58; a wrong pose that kept matching
                                         # (forced 6 m / 115 deg off): median 0.33
 
@@ -248,7 +252,8 @@ class ScanLocalizer:
             if jump > self.cfg['jump_max']:
                 good = False
             if good:
-                self.ema = 0.9 * self.ema + 0.1 * self.explained(src, pose)
+                k = self.cfg['ema_rate']
+                self.ema = (1 - k) * self.ema + k * self.explained(src, pose)
                 if self.ema < self.cfg['explained_track']:  # keeps matching, but the scan does not fit the map: wrong place
                     good, self.lost = False, True
                     info['mismatch'] = True
