@@ -1,5 +1,63 @@
 # 12/02 실차 측정 계획: 새 모터의 가속·제동·횡가속 한계와 속도 보정
 
+## ★ 오늘 꼭 할 것 (12/02 오후 정리, 순서대로)
+
+| # | 할 일 | 왜 | 어디 |
+|---|---|---|---|
+| 1 | **예선 코스 지도 따기 (필수)** + 새 레이스 라인 만들기 | 이 코스와 변형으로 대회용 학습. 새 모델은 새 생성기 라인으로 학습됨 | 2-1절, 아래 A |
+| 2 | **횡가속(코너 그립) 한계** = 후보 1순위 모델로 자동 속도 증가 | **어느 모델을 쓸지가 이 값으로 정해짐** (아래 B) | 3절, 아래 B |
+| 3 | **조향 지연** (2번 기록에서 자동 계산) | 레이스 라인 조향 제한을 풀지 결정 | 3절 분석 |
+| 4 | 직선 가속·제동 + 속도 보정 | 시뮬레이터·속도표 값 | 1절 |
+| 5 | 후보 모델 예선 코스 주행 (상한 4 → 6 → 8) | 실차 랩타임과 완주 | 아래 C |
+| 6 | 기록 가져와 push, 줄자·사진 | 다음 학습 (예선 변형 맵, 마찰 범위) | 5절 |
+
+시간이 모자라면 **1 → 2 → 5 → 4** 순서. 1(예선 지도)과 2(횡가속)는 빼지 않습니다.
+
+### A. 예선 코스 레이스 라인 (지도 딴 직후, PC 약 3분)
+
+새 후보 모델(PPO 37–39)은 `tools/mintime_raceline.py`(최소 랩타임 생성기) 라인으로 학습했습니다. `map_session.sh --finish`가
+만드는 코스 파일의 라인은 예전 방식이므로 바꿔 줍니다.
+```bash
+python3 tools/mintime_raceline.py src/f1tenth/installation/maps_real/Qualify1202.npz \
+    src/f1tenth/installation/maps_real/Qualify1202_rev.npz --out /tmp/q1202 \
+    --clearance 0.50 --a_lat 6.0 --a_acc 4.0 --a_brake 3.7          # 코스당 약 1분, 결과마다 "ok" 확인
+cp /tmp/q1202/Qualify1202*.npz src/f1tenth/installation/maps_real/
+python3 tools/check_track.py src/f1tenth/installation/maps_real/Qualify1202.npz --models ppo_s2r/3960 --caps 8 4 2
+git add -f maps/run_1202_* src/f1tenth/installation/maps_real/Qualify1202* src/f1tenth_ros/f1tenth_stack/config/agent_preview*.yaml
+git commit -m "map: qualifying course 12/02 (min-lap-time race line)" && git push
+```
+- `map_session.sh --finish Qualify1202`가 아래 후보 설정 파일(`agent_preview_p3*.yaml`)의 `course`/`map_dir`도 예선 코스로 바꿉니다.
+- 시뮬레이터 확인(`check_track.py`)에서 3960이 상한 8·4·2 모두 완주하지 않으면 그 코스는 생성기 라인을 쓰지 말고(`git checkout` 으로 되돌림) Claude에게 알려 주세요.
+- 생성기에서 `ok`가 아닌 코스가 있으면 같은 명령에 `--steer_share 1.10`을 붙여 다시 돌립니다.
+
+### B. 모델 고르기: 횡가속 한계로
+
+후보는 이 저장소에 들어 있습니다(`src/f1tenth/results/ppo_s2r/<번호>`). 시뮬레이터 공정 비교(코스 16개 × 시드 2 × 마찰 2,
+`RESULTS_1201.md` 6절, Claude 브랜치 `claude/1201-mintime-raceline`)의 결과:
+
+| 설정 (`MODEL=`) | 모델 | 언제 | 시뮬레이터 (출발 모델 대비) |
+|---|---|---|---|
+| `preview_p39` | **PPO 39 u60 (3960) — 1순위** | 바닥이 잘 잡힐 때: **횡가속 약 7 m/s² 이상에서 안 미끄러짐** | 63/64 완주, Practice −1.7 %, 2025 −1.0 %, 좁은 −1.5 %, 짧은 −1.5 % |
+| `preview_p38` | PPO 38 u60 (3860) — 2순위 | 같은 조건, 39가 실차에서 불안할 때 | 64/64, Practice −1.1 %, 좁은 +2.5 % |
+| `preview_p37` | PPO 37 u100 (37100) | **미끄러울 때: 약 7 m/s² 전에 미끄러짐** | 마찰 0.60에서도 19/20, 대신 4–7 % 느림 |
+
+- 지난주 실차 모델(PPO21 u30) 대비 추정: Practice 정방향 약 −2 %, 역방향 약 −18 %, 2025 코스 0/3 → 4/4 완주.
+- **2번 시험(자동 속도 증가)을 `MODEL=preview_p39`로 하면** 한계 측정과 1순위 모델 시험을 한 번에 합니다.
+  - 미끄러지기 시작한 상한과 그 코너를 메모해 주세요. 상한 6 이전에 미끄러지면 바닥이 미끄러운 쪽 → `preview_p37`.
+  - 정확한 값은 기록에서 `limits_from_log.py`로 Claude가 계산합니다.
+- 세 설정 모두 PC에서 11/26 기록으로 차 노드 재생 시험을 통과했습니다(`tools/agent_replay.py`: 위치 100 %, 명령 4185개, 스텝 3–4 ms).
+
+### C. 후보 모델 주행 (예선 코스 또는 Practice1126bL)
+
+```bash
+MODEL=preview_p39 tools/drive_session.sh          # 2번 시험 뒤에는 yaml의 speed_ramp_start: 0, speed_limit 4.0 → 6.0 → 8.0
+MODEL=preview_p39 tools/drive_session.sh --loc    # 다른 터미널: 위치 OK 확인 후 TELEOP r
+tools/drive_session.sh --finish
+```
+- 상한마다 3바퀴 이상. 벽에 닿거나 미끄러지면 그 상한과 위치를 메모하고 한 단계 내립니다.
+- 예선 코스를 못 따면 Practice 코스(`Practice1126bL.npz`: 같은 코스에 새 생성기 라인, 설정 기본값)로 합니다.
+- 1순위가 불안하면 `preview_p38`, 미끄러우면 `preview_p37`으로 같은 순서.
+
 ## 왜 재나
 
 모터를 교체하고 속도 PID를 다시 맞췄습니다. 11/26 값은 예전 모터 기준이라 새 모터로 다시 재야 합니다.
