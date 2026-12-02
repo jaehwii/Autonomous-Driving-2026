@@ -457,6 +457,7 @@ class AgentNode(Node):
     '''a pose given by hand (map frame): forget the current pose and search the start again around it'''
     q = m.pose.pose.orientation
     self.pose_hint = (float(m.pose.pose.position.x), float(m.pose.pose.position.y), float(2 * np.arctan2(q.z, q.w)))
+    self.pose_hint_odom = self.odom_pose    # the car keeps moving after the click: the hint follows odom (hintNow)
     self.carpv.started = False
     self.start_try = -1e9
     self.get_logger().info(f'[preview] initial pose from {m.header.frame_id or "?"}: x {self.pose_hint[0]:.2f} '
@@ -489,7 +490,20 @@ class AgentNode(Node):
       self.get_logger().info(f"[zone] {'CURVE' if cap == cc else 'straight'} cap {cap:.1f} m/s (looking {look:.1f} m ahead)",
                              throttle_duration_sec=0.0)
 
-  def startSearch(self, ranges, angles, odom, hint):
+  def hintNow(self):
+    '''the clicked pose moved by the odom motion since the click (12/02: at 4 m/s the car is 2 m away 0.5 s later, outside
+    the +-1 m search around the click, and a failed search kept retrying around the old spot)'''
+    h, o0, o1 = self.pose_hint, getattr(self, 'pose_hint_odom', None), self.odom_pose
+    if h is None or o0 is None or o1 is None:
+      return h
+    c0, s0 = np.cos(o0[2]), np.sin(o0[2])
+    dx, dy = o1[0] - o0[0], o1[1] - o0[1]
+    fx, fy = c0 * dx + s0 * dy, -s0 * dx + c0 * dy            # motion in the car frame at the click
+    ch, sh = np.cos(h[2]), np.sin(h[2])
+    dyaw = float(np.arctan2(np.sin(o1[2] - o0[2]), np.cos(o1[2] - o0[2])))
+    return (h[0] + ch * fx - sh * fy, h[1] + sh * fx + ch * fy, float(np.arctan2(np.sin(h[2] + dyaw), np.cos(h[2] + dyaw))))
+
+  def startSearch(self, ranges, angles, odom, hint, click=None):
     '''background start search (see trackPreview); sets carpv.started when the pose is found'''
     t0 = time.monotonic()
     try:
@@ -504,7 +518,7 @@ class AgentNode(Node):
     self.start_wait = 0.0 if self.carpv.hyps else max(0.5, 2.0 * dt)
     if msg is None:
       return
-    if hint is not None and self.pose_hint is hint:
+    if hint is not None and click is not None and self.pose_hint is click:
       self.pose_hint = None if ok else self.pose_hint
       if ok:
         msg += ' (near the given pose)'
@@ -530,8 +544,9 @@ class AgentNode(Node):
         return None
       if self.pose_hint is None and time.monotonic() - self.start_try < getattr(self, 'start_wait', 0.5):
         return None
-      hint = self.pose_hint
-      args = (ranges.copy(), angles.copy(), tuple(self.odom_pose), hint)
+      click = self.pose_hint
+      hint = self.hintNow()
+      args = (ranges.copy(), angles.copy(), tuple(self.odom_pose), hint, click)
       self.start_thread = threading.Thread(target=self.startSearch, args=args, daemon=True)
       self.start_thread.start()
       return None

@@ -108,3 +108,16 @@ python -u train_ppo_s2r.py --il imitation/11 --algo_idx 42 --force_start \
 - 판단: `[real course @ update N]` 줄. 상한 4–5에서 원본 완주가 나오는 체크포인트를 `ppo_s2r/42xx`로 내보내고
   `tools/check_track.py Qualify1202.npz --models ppo_s2r/42xx --caps 5 4 3`로 확인 → `agent_preview_p39.yaml`의 `fallback_algo_idx`.
 - 일반 트랙 완주율이 크게 떨어지면(예선 코스에만 맞춰짐) `--real_train_share`를 0.3으로.
+
+## 9. 위치를 잃었을 때 클릭으로 다시 잡기 (12/02 밤)
+- 이미 있던 기능: 주행 중 `tools/loc_gui.py`로 대충 클릭 → 현재 위치를 버리고 클릭 주변(±1 m, ±30°)에서 다시 찾음, 그동안 LiDAR PPO가 운전.
+- 문제: 클릭한 뒤 실제로 찾을 때까지 차가 움직인 거리를 무시함. 4–5 m/s면 1 s에 4–5 m → 클릭 위치가 낡아 틀린 곳에 붙음.
+- 수정(`agent_node.hintNow`): 클릭 순간의 odom을 기억해, 찾을 때마다 클릭 위치를 그 뒤 odom 이동만큼 옮김.
+- 재생 시험 (`tools/agent_replay.py logs/run_1202_2156_extracted --t0 62 --t1 75 --blackout 67.0,68.5 --click 67.0`,
+  4.5 m/s 직선에서 LiDAR 1.5 s 끊김 + 끊김 시작 때 클릭):
+
+| | 다시 잡은 위치 | 실제 (차 기록) | 이후 유효 |
+|---|---|---|---|
+| 수정 전 | x 3.22 (스캔 62 %만 맞음) | x 약 9.6–10.5 | 53 % |
+| **수정 후** | **x 9.73** (스캔 93 %) | x 약 9.6–10.5 | **80 %** |
+- `agent_replay.py --click t`: 기록된 위치로 클릭을 흉내 냄 (`--blackout`과 같이 쓰면 잃은 뒤 클릭 시험).

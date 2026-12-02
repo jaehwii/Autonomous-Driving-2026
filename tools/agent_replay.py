@@ -127,6 +127,9 @@ def main():
     ap.add_argument('--set', nargs='*', default=[], help='override parameters, e.g. algo_idx=13 speed_limit=3')
     ap.add_argument('--t0', type=float, default=-np.inf)
     ap.add_argument('--t1', type=float, default=np.inf)
+    ap.add_argument('--click', type=float, default=None,
+                    help='t: send /initialpose at this log time with the car\'s logged map pose (loc_x/y/yaw, as a hand click '
+                         'on tools/loc_gui.py); with --blackout: relocalize from a click after losing the pose')
     ap.add_argument('--blackout', default=None, help='t0,t1: feed empty scans in this interval (localization lost)')
     a = ap.parse_args()
     from ruamel.yaml import YAML
@@ -176,6 +179,17 @@ def main():
     T = []
     odom_cb = node.subs.get('odom') or node.subs.get(params.get('odom_topic', 'odom'))
     scan_cb = node.subs[params.get('scan_topic', 'scan')]
+    click = None
+    if a.click is not None:
+        v = d[(d.get('loc_valid', 1) == 1) & np.isfinite(d.get('loc_x', np.nan))] if 'loc_x' in d else d.iloc[:0]
+        if not len(v):
+            raise SystemExit('--click needs loc_x / loc_y / loc_yaw (a valid localization) in driving.csv')
+        r = v.iloc[int(np.argmin(np.abs(v['t'].values - a.click)))]
+        click = _msg(header=_msg(frame_id='replay_click'), pose=_msg(pose=_msg(
+            position=_msg(x=float(r['loc_x']), y=float(r['loc_y']), z=0.0),
+            orientation=_msg(x=0.0, y=0.0, z=float(np.sin(r['loc_yaw'] / 2)), w=float(np.cos(r['loc_yaw'] / 2))))))()
+        print(f'[replay] click at t {a.click:.2f}: logged pose of t {r["t"]:.2f} ({r["loc_x"]:.2f}, {r["loc_y"]:.2f}, '
+              f'{np.degrees(r["loc_yaw"]):.0f} deg)')
     realtime = bool(os.environ.get('REPLAY_REALTIME'))       # pace scans at the log's rate (background threads keep up)
     wall0 = time.perf_counter()
     for k, t in enumerate(ts):
@@ -191,6 +205,9 @@ def main():
             o.pose.pose.orientation.z, o.pose.pose.orientation.w = np.sin(th / 2), np.cos(th / 2)
             o.twist.twist.linear.x = float(np.interp(t, d['t'], sp))
             odom_cb(o)
+        if click is not None and t >= a.click:
+            node.subs['initialpose'](click)
+            click = None
         s = Scan()
         s.header.stamp = float(t)
         rr = R[k].astype(float)
