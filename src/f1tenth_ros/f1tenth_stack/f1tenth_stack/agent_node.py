@@ -447,12 +447,17 @@ class AgentNode(Node):
     '''background start search (see trackPreview); sets carpv.started when the pose is found'''
     t0 = time.monotonic()
     try:
-      ok, msg = self.carpv.start(ranges, angles, odom, hint=hint)
+      if self.carpv.hyps and hint is None:
+        ok, msg = self.carpv.track_hyps(ranges, angles, odom)      # ambiguous start: follow the candidates (cheap)
+      else:
+        ok, msg = self.carpv.start(ranges, angles, odom, hint=hint)
     except Exception as e:                # noqa: BLE001 (never kill the node from this thread)
       ok, msg = False, f'localization: start search failed: {e!r}'
     dt = time.monotonic() - t0
     self.start_try = time.monotonic()
-    self.start_wait = max(0.5, 2.0 * dt)
+    self.start_wait = 0.0 if self.carpv.hyps else max(0.5, 2.0 * dt)
+    if msg is None:
+      return
     if hint is not None and self.pose_hint is hint:
       self.pose_hint = None if ok else self.pose_hint
       if ok:

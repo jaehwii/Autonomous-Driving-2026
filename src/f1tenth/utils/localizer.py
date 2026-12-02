@@ -110,6 +110,8 @@ class ScanLocalizer:
                    ambiguous_gap=0.05,  # start: another pose > 1.5 m away explaining the scan within this -> refuse
                    confirm_cons=0.1,    # ... and only scans that fix both directions count (not along a straight:
                                         # a pose re-found 1 m off along a straight stayed "right" there, sim test 11/25)
+                   hyp_gap=0.15,        # ambiguous start: keep the poses scoring within this of the best ...
+                   hyp_max=4,           # ... at most this many, and follow each with odom + ICP while the car moves
                    explained_hint=0.6,  # start from a pose given by hand (RViz / tools/loc_gui.py click): people and things
                                         # around the course in class (11/26 17:00) left correct poses at 75 % < 0.8, so
                                         # every click was refused; wrong poses: median 0.53
@@ -199,6 +201,13 @@ class ScanLocalizer:
         if not hyp:
             return None, np.inf, 0.0, None
         hyp.sort(key=lambda h: -h[0])
+        # distinct poses that explain the scan nearly as well as the best (for multi-hypothesis tracking, 12/02)
+        self.last_hyps = []
+        for sc, q in hyp:
+            if sc < hyp[0][0] - self.cfg['hyp_gap'] or len(self.last_hyps) >= self.cfg['hyp_max']:
+                break
+            if all(np.hypot(*(q[:2] - r[:2])) > 0.8 or abs(wrap(q[2] - r[2])) > np.pi / 4 for _, r in self.last_hyps):
+                self.last_hyps.append((sc, q))
         p, res, n_in, good = self.match(src, hyp[0][1])
         ex = self.explained(src, p)
         alt = None
@@ -339,6 +348,7 @@ class CarPreview:
         self.was_valid = True
         self.rev = 0
         self.n, self.n_valid = 0, 0
+        self.hyps = None                # ambiguous start: [{'pose', 'odom', 'ema', 'n'}] followed while the car moves
 
     def ref_pose(self, pose):
         c, s = np.cos(pose[2]), np.sin(pose[2])
@@ -359,20 +369,82 @@ class CarPreview:
 
     def start(self, ranges, angles, odom, hint=None):
         '''global start along the course, or only near `hint` (x, y, yaw in the map frame, e.g. RViz "2D Pose
-        Estimate"); returns (ok, message)'''
-        cand = course_candidates(self.course) if hint is None else hint_candidates(hint)
-        p, res, ex, alt = self.loc.global_init(ranges, angles, cand, odom, prefer=hint)
+        Estimate"); returns (ok, message). Ambiguous (a straight, or two parts of the course that look alike): the
+        near-best poses are kept as hypotheses and followed by track_hyps() as the car moves, until one is left.
+        The car usually stands in the mapped driving direction: those candidates are tried first (half the work).'''
+        self.hyps = None
+        if hint is not None:
+            p, res, ex, alt = self.loc.global_init(ranges, angles, hint_candidates(hint), odom, prefer=hint)
+        else:
+            p, res, ex, alt = self.loc.global_init(ranges, angles, course_candidates(self.course, yaw_offsets=(0.0,)), odom)
+            if p is None or (alt is None and not self.loc.valid):
+                p, res, ex, alt = self.loc.global_init(ranges, angles, course_candidates(self.course), odom)
         if hint is not None:
             self.loc.candidates = course_candidates(self.course)       # recovery sweeps search the whole course
         if p is None:
             return False, 'localization: no start pose found (no candidate matched the scan)'
         if alt is not None:
+            hy = getattr(self.loc, 'last_hyps', [])
+            self.hyps = [dict(pose=np.array(q, float), odom=np.array(odom, float), ema=sc + 0.0, n=0) for sc, q in hy] or None
+            self.loc.candidates = course_candidates(self.course)
             return False, (f'localization: ambiguous start, x {p[0]:.2f} y {p[1]:.2f} or x {alt[0][0]:.2f} y {alt[0][1]:.2f} '
-                           'explain the scan about equally: move the car where it sees a corner')
+                           f'explain the scan about equally: following {len(self.hyps or [])} candidates while the car moves')
         if not self.loc.valid:
             return False, f'localization: no reliable start pose (residual {res*100:.1f} cm, {ex*100:.0f}% of the scan on the map)'
         msg = (f'localization: start at x {p[0]:.2f} y {p[1]:.2f} yaw {np.degrees(p[2]):.0f} deg (residual {res*100:.1f} cm, '
                f'{ex*100:.0f}% of the scan on the map)')
+        note = self.orient(self.ref_pose(p))
+        if note is not None and 'does not exist' in note:
+            return False, msg + '; ' + note
+        self.started = True
+        self.was_valid = True
+        return True, msg + ('; ' + note if note else '')
+
+    HYP_KEEP = 0.55        # a hypothesis whose explained running mean drops below this is dropped
+    HYP_ACCEPT = 0.8       # accepted when it alone is above this (or leads the next by HYP_LEAD) for HYP_STEPS scans
+    HYP_LEAD = 0.2
+    HYP_STEPS = 5
+
+    def track_hyps(self, ranges, angles, odom):
+        '''one step of the ambiguous-start hypotheses (odom prediction + ICP each); returns (ok, message or None)'''
+        loc = self.loc
+        src = loc.points(ranges, angles)
+        odom = np.array(odom, float)
+        if len(src) < 50:
+            return False, None
+        for h in self.hyps:
+            pred = compose(h['pose'], relative(h['odom'], odom))
+            p, res, n_in, good = loc.match(src, pred)
+            ex = loc.explained(src, p) if good else loc.explained(src, pred)
+            h['pose'] = p if good else pred
+            h['odom'] = odom
+            h['ema'] = 0.6 * h['ema'] + 0.4 * ex
+        self.hyps = [h for h in self.hyps if h['ema'] >= self.HYP_KEEP]
+        # candidates that converged onto the same pose are one candidate (12/02 run 2042: all four ended at one pose
+        # and none could lead the others)
+        self.hyps.sort(key=lambda h: -h['ema'])
+        merged = []
+        for h in self.hyps:
+            if all(np.hypot(*(h['pose'][:2] - g['pose'][:2])) > 0.3 or abs(wrap(h['pose'][2] - g['pose'][2])) > 0.3 for g in merged):
+                merged.append(h)
+        self.hyps = merged
+        if not self.hyps:
+            self.hyps = None
+            return False, 'localization: all start candidates stopped fitting the map: searching again'
+        self.hyps.sort(key=lambda h: -h['ema'])
+        b = self.hyps[0]
+        lead = b['ema'] - (self.hyps[1]['ema'] if len(self.hyps) > 1 else 0.0)
+        b['n'] = b['n'] + 1 if (b['ema'] >= self.HYP_ACCEPT and lead >= self.HYP_LEAD) else 0
+        for h in self.hyps[1:]:
+            h['n'] = 0
+        if b['n'] < self.HYP_STEPS:
+            return False, None
+        p = b['pose']
+        loc.reset(p, odom)
+        loc.valid = True
+        self.hyps = None
+        msg = (f'localization: start at x {p[0]:.2f} y {p[1]:.2f} yaw {np.degrees(p[2]):.0f} deg (the other start candidates '
+               f'stopped fitting while the car moved; {b["ema"]*100:.0f}% of the scan on the map)')
         note = self.orient(self.ref_pose(p))
         if note is not None and 'does not exist' in note:
             return False, msg + '; ' + note
