@@ -119,6 +119,10 @@ class ScanLocalizer:
                                         # people around the course (11/26 run 1655: lost 25 s); still confirmed over time
                    skid_ratio=0.6,      # odom step < this x the scan-matched step: wheels locked (braking skid, 11/24:
                                         # odom 0.3 m while the car slid 1-2 m) -> predict with the scan-matched speed
+                   deskew=False,        # (12/02 offline: mixed, off) undo the car's motion during the sweep (12/02: 98 % valid at cap 5.5, 40 % at 6.5)
+                   sweep_frac=0.75,     # the 270 deg field takes 3/4 of the 25 ms revolution (UST-10LX)
+                   yaw_from_icp=False,  # (12/02 offline: mixed, off) predict the turn with the last scan-matched yaw rate, not the odom's (the odom
+                                        # yaw is v*tan(steer)/L: 12/02 the car turned ~1/1.8 of that at 2 m/s, understeer)
                    ema_rate=0.3,        # weight of the newest scan in the explained running mean (was 0.1: ~10 scans)
                    explained_track=0.6)   # tracking: running mean of the explained share below this -> lost. 12/02 run 2038:
                                         # a pose that drifted in a fast hairpin kept 36-52 % for 1 s and stayed "valid" at 0.45,
@@ -141,11 +145,20 @@ class ScanLocalizer:
         self.stats = dict(steps=0, accepted=0, recovered=0)
 
     # -------------------------------------------------------------- scan -> points (base_link frame)
-    def points(self, ranges, angles):
+    def points(self, ranges, angles, motion=None):
+        '''scan -> points in the base_link frame. motion: the car's (dx, dy, dyaw) over one scan period in its own
+        frame; with cfg deskew each beam is moved to where it would be seen from the car at the middle of the sweep'''
         st = self.cfg['stride']
         r, a = np.asarray(ranges, float)[::st], np.asarray(angles, float)[::st]
         ok = np.isfinite(r) & (r > self.cfg['r_min']) & (r < self.cfg['r_max'])
-        return np.column_stack([self.laser_x + r[ok] * np.cos(a[ok]), r[ok] * np.sin(a[ok])])
+        x, y = self.laser_x + r[ok] * np.cos(a[ok]), r[ok] * np.sin(a[ok])
+        if motion is not None and self.cfg['deskew'] and len(a) > 1 and ok.any():
+            f = (a[ok] - a[0]) / max(a[-1] - a[0], 1e-6) * self.cfg['sweep_frac']   # time of each beam, in periods
+            k = 0.5 * self.cfg['sweep_frac'] - f                                     # periods from the beam to mid-sweep
+            dx, dy, dth = k * motion[0], k * motion[1], k * motion[2]
+            c, sn = np.cos(-dth), np.sin(-dth)
+            x, y = c * x - sn * y - dx, sn * x + c * y - dy
+        return np.column_stack([x, y])
 
     def explained(self, src, pose, d=0.10):
         '''share of the scan points within d of a map wall cell'''
@@ -227,6 +240,7 @@ class ScanLocalizer:
         self.bad, self.valid, self.confirm = 0, True, 0
         self.lost, self.k_lost, self.ema = False, 0, 1.0
         self.v_step = None          # scan-matched forward motion per scan [m] (for the skid check)
+        self.last_delta = None      # scan-matched motion of the last scan (deskew, yaw prediction)
 
     # -------------------------------------------------------------- every scan
     def step(self, ranges, angles, odom):
@@ -246,9 +260,13 @@ class ScanLocalizer:
             rel = np.array([vs, 0.0, rel[2]])
             self.v_step = vs
             info['skid'] = True
+        ld = getattr(self, 'last_delta', None)
+        if self.cfg['yaw_from_icp'] and ld is not None and not self.lost:
+            rel = np.array([rel[0], rel[1], ld[2]])
+            info['yaw_icp'] = True
         pred = self.pose if self.last_odom is None else compose(self.pose, rel)
         self.last_odom = odom
-        src = self.points(ranges, angles)
+        src = self.points(ranges, angles, motion=(ld if ld is not None else rel))
         self.stats['steps'] += 1
         info['n'] = len(src)
         good, pose, res, n_in = False, pred, np.inf, 0
@@ -281,14 +299,17 @@ class ScanLocalizer:
                 self.confirm = max(self.confirm - 1, 0)
             if not info.get('recovered'):
                 d = relative(self.pose, pose)                  # scan-matched motion this scan, in the car frame
+                self.last_delta = d if np.hypot(d[0], d[1]) < 0.4 and abs(d[2]) < 0.5 else None
                 vs = getattr(self, 'v_step', None)
                 self.v_step = max(float(d[0]), 0.0) if vs is None else 0.7 * vs + 0.3 * max(float(d[0]), 0.0)
             else:
                 self.v_step = None
+                self.last_delta = None
             self.pose, self.bad, self.sweep = pose, 0, None
             self.stats['accepted'] += 1
         else:
             self.pose, self.bad = pred, self.bad + 1
+            self.last_delta = None
             if self.bad >= self.cfg['hold'] or self.confirm > 0:   # (a re-found pose that does not hold up: lost again)
                 if not self.lost:
                     self.lost, self.k_lost = True, 0
