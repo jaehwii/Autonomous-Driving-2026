@@ -176,7 +176,13 @@ def main():
     T = []
     odom_cb = node.subs.get('odom') or node.subs.get(params.get('odom_topic', 'odom'))
     scan_cb = node.subs[params.get('scan_topic', 'scan')]
+    realtime = bool(os.environ.get('REPLAY_REALTIME'))       # pace scans at the log's rate (background threads keep up)
+    wall0 = time.perf_counter()
     for k, t in enumerate(ts):
+        if realtime:
+            lag = (t - ts[0]) - (time.perf_counter() - wall0)
+            if lag > 0:
+                time.sleep(lag)
         clock.now, clock.t_call = float(t), time.perf_counter()
         if odom_cb is not None:
             o = Odom()

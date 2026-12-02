@@ -3,6 +3,7 @@
 import os
 import sys
 import time
+import threading
 sim_path = 'src/f1tenth'
 sys.path.append(sim_path)
 from utils.vectorize import RunningMeanStd
@@ -341,16 +342,18 @@ class AgentNode(Node):
     preview = None
     if self.carpv is not None:
       preview = self.trackPreview(scan_msg)
-      if preview is None:
+      if preview is None and self.fb is None:
         self.resetHistories()
-        return                    # no start pose yet: don't drive
+        return                    # no start pose yet and no LiDAR-only fallback: don't drive
     # localization lost too long and a LiDAR-only fallback is loaded: it drives (the localization keeps searching)
     lost_for = (time.monotonic() - self.lost_since) if (self.carpv is not None and self.lost_since is not None) else 0.0
-    fb_now = self.fb is not None and lost_for > self.lost_switch
+    not_started = self.carpv is not None and not self.carpv.started
+    fb_now = self.fb is not None and (lost_for > self.lost_switch or not_started or preview is None)
     if fb_now != self.fb_on:
       self.fb_on = fb_now
       if fb_now:
-        self.get_logger().warn(f'[fallback] localization lost {lost_for:.1f} s: {self.fb.name} drives (LiDAR only, '
+        why = 'not localized yet' if (not_started or preview is None) else f'localization lost {lost_for:.1f} s'
+        self.get_logger().warn(f'[fallback] {why}: {self.fb.name} drives (LiDAR only, '
                                f'cap {self.fb_cap:.1f} m/s); still searching the pose')
       else:
         self.get_logger().info(f'[fallback] localization valid again: {self.prim.name} drives')
@@ -440,6 +443,26 @@ class AgentNode(Node):
     self.get_logger().info(f'[preview] initial pose from {m.header.frame_id or "?"}: x {self.pose_hint[0]:.2f} '
                            f'y {self.pose_hint[1]:.2f} yaw {np.degrees(self.pose_hint[2]):.0f} deg -> searching near it')
 
+  def startSearch(self, ranges, angles, odom, hint):
+    '''background start search (see trackPreview); sets carpv.started when the pose is found'''
+    t0 = time.monotonic()
+    try:
+      ok, msg = self.carpv.start(ranges, angles, odom, hint=hint)
+    except Exception as e:                # noqa: BLE001 (never kill the node from this thread)
+      ok, msg = False, f'localization: start search failed: {e!r}'
+    dt = time.monotonic() - t0
+    self.start_try = time.monotonic()
+    self.start_wait = max(0.5, 2.0 * dt)
+    if hint is not None and self.pose_hint is hint:
+      self.pose_hint = None if ok else self.pose_hint
+      if ok:
+        msg += ' (near the given pose)'
+    # one call site per severity: rclpy (Foxy) raises if the same line logs at another severity (11/25 review)
+    if ok:
+      self.get_logger().info(f'[preview] {msg} ({dt:.2f} s, in the background)')
+    else:
+      self.get_logger().error(f'[preview] {msg} ({dt:.2f} s, in the background)', throttle_duration_sec=2.0)
+
   def trackPreview(self, scan_msg):
     '''localization + preview features (utils/localizer.CarPreview); None until the start pose is found'''
     if self.odom_pose is None:
@@ -448,20 +471,19 @@ class AgentNode(Node):
     ranges = np.asarray(scan_msg.ranges, np.float64)
     angles = scan_msg.angle_min + np.arange(len(ranges)) * scan_msg.angle_increment
     if not self.carpv.started:
-      if time.monotonic() - self.start_try < 0.5:
+      # the start search runs in a background thread (12/02: on Qualify1202 one search took 2.4 s on the Jetson and
+      # blocked this node: clicks and /odom were not handled, the car could not even start). Meanwhile the LiDAR-only
+      # fallback drives (scanCallback); a click (/initialpose) is used by the next search, which starts at once.
+      th = getattr(self, 'start_thread', None)
+      if th is not None and th.is_alive():
         return None
-      t0 = time.monotonic()
-      ok, msg = self.carpv.start(ranges, angles, self.odom_pose, hint=self.pose_hint)
-      self.start_try = time.monotonic()
-      if ok and self.pose_hint is not None:
-        msg += ' (near the given pose)'
-        self.pose_hint = None
-      # one call site per severity: rclpy (Foxy) raises if the same line logs at another severity (11/25 review)
-      if ok:
-        self.get_logger().info(f'[preview] {msg} ({time.monotonic() - t0:.2f} s)')
-      else:
-        self.get_logger().error(f'[preview] {msg} ({time.monotonic() - t0:.2f} s)', throttle_duration_sec=2.0)
-      return None             # this scan is old now (the search took a while): drive from the next one
+      if self.pose_hint is None and time.monotonic() - self.start_try < getattr(self, 'start_wait', 0.5):
+        return None
+      hint = self.pose_hint
+      args = (ranges.copy(), angles.copy(), tuple(self.odom_pose), hint)
+      self.start_thread = threading.Thread(target=self.startSearch, args=args, daemon=True)
+      self.start_thread.start()
+      return None
     t0 = time.monotonic()
     cap = self.speed_limit if self.speed_limit > 0 else None
     feat, pose, valid, info = self.carpv.features(ranges, angles, self.odom_pose, cap)
