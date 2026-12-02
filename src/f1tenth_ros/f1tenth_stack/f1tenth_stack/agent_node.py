@@ -110,6 +110,8 @@ class AgentNode(Node):
     self.declare_parameter('speed_ramp_step', 0.5)
     self.declare_parameter('speed_ramp_every', 15.0)
     self.declare_parameter('speed_ramp_max', 8.0)
+    # > 0: the ramp steps every this many laps (counted from the localized race-line index) instead of every N seconds
+    self.declare_parameter('speed_ramp_laps', 0)
 
     self.scan_topic = self.get_parameter('scan_topic').value
     self.drive_topic = self.get_parameter('drive_topic').value
@@ -129,10 +131,13 @@ class AgentNode(Node):
     if r0 > 0:
       self.ramp = dict(start=r0, step=float(self.get_parameter('speed_ramp_step').value),
                        every=float(self.get_parameter('speed_ramp_every').value),
-                       max=float(self.get_parameter('speed_ramp_max').value), t=0.0, last=None)
+                       max=float(self.get_parameter('speed_ramp_max').value), t=0.0, last=None,
+                       laps=int(self.get_parameter('speed_ramp_laps').value))
+      self.lap_count, self.lap_last_i = 0, None
       self.speed_limit = r0
-      self.get_logger().warn(f"[ramp] SPEED RAMP on: cap {r0:.1f} m/s, +{self.ramp['step']:.1f} every "
-                             f"{self.ramp['every']:.0f} s of driving, up to {self.ramp['max']:.1f}")
+      every = (f"{self.ramp['laps']} lap(s)" if self.ramp['laps'] > 0 else f"{self.ramp['every']:.0f} s of driving")
+      self.get_logger().warn(f"[ramp] SPEED RAMP on: cap {r0:.1f} m/s, +{self.ramp['step']:.1f} every {every}, "
+                             f"up to {self.ramp['max']:.1f}")
     if self.speed_limit > 0:
       self.get_logger().info(f'[drive] speed limited to {self.speed_limit} m/s')
 
@@ -340,10 +345,16 @@ class AgentNode(Node):
       if self.ramp['last'] is not None and not teleop_active and (self.odom_speed or 0.0) > 0.3:
         self.ramp['t'] += min(now - self.ramp['last'], 0.2)
       self.ramp['last'] = now
-      cap = min(self.ramp['max'], self.ramp['start'] + self.ramp['step'] * int(self.ramp['t'] // self.ramp['every']))
+      if self.ramp['laps'] > 0:
+        steps = self.lap_count // self.ramp['laps']
+        why = f"after lap {self.lap_count}"
+      else:
+        steps = int(self.ramp['t'] // self.ramp['every'])
+        why = f"after {self.ramp['t']:.0f} s of driving"
+      cap = min(self.ramp['max'], self.ramp['start'] + self.ramp['step'] * steps)
       if cap != self.speed_limit:
         self.speed_limit = cap
-        self.get_logger().warn(f"[ramp] speed limit {cap:.1f} m/s (after {self.ramp['t']:.0f} s of driving)")
+        self.get_logger().warn(f"[ramp] speed limit {cap:.1f} m/s ({why})")
 
     # make obs
     raw_scan = np.array(scan_msg.ranges[:1080])
@@ -539,6 +550,13 @@ class AgentNode(Node):
       m.pose.position.z = float(info.get('res', 0.0)) if np.isfinite(info.get('res', np.inf)) else -1.0   # ICP residual [m]
       m.pose.orientation.z, m.pose.orientation.w = float(np.sin(pose[2] / 2)), float(np.cos(pose[2] / 2))
       self.loc_pub.publish(m)
+    if valid and getattr(self, 'ramp', None) is not None and self.ramp.get('laps', 0) > 0 and self.carpv.hint is not None:
+      # lap counter: the race-line index wraps from the last fifth to the first fifth while localized
+      n, i = len(self.carpv.tp.xy), int(self.carpv.hint)
+      if self.lap_last_i is not None and self.lap_last_i > 0.8 * n and i < 0.2 * n:
+        self.lap_count += 1
+        self.get_logger().warn(f'[lap] lap {self.lap_count} done')
+      self.lap_last_i = i
     if valid:
       self.lost_since = None
     elif self.lost_since is None:
