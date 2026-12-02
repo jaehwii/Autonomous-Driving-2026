@@ -74,7 +74,7 @@ from eval_open_space import TEST_DIR as OPEN_TEST_DIR
 from algorithm.common.models import Critic, LOG_STD_MIN
 
 REWARD_KEYS = ('forward_reward', 'collision_cost', 'steer_cost', 'straight_cost', 'time_cost', 'wall_cost', 'lat_cost', 'bay_cost',
-               'line_cost', 'lap_bonus')
+               'line_cost', 'deficit_cost', 'lap_bonus')
 
 # settings before 11/23, for the baseline run (--baseline)
 BASELINE = dict(hard_prob=0.0, open_train_share=0.0, track_focus=0.0, stuck_time=0.0, bc_speed=1.0, ret_norm=0, time_cost=0.0, steer_rate_cost=5.0, wall_cost=0.0, lat_cost=0.0, lap_bonus=0.0,
@@ -182,6 +182,12 @@ def get_args():
                    help='path_normal: use the ST velocity-direction acceleration, including changing slip, '
                         'instead of the steady-turn V*yaw_rate approximation')
     p.add_argument('--lap_bonus', type=float, default=0.0, help='per second faster than the expert-pace lap (try 2)')
+    p.add_argument('--lap_bonus_ref_scale', type=float, default=1.0, help='x the ideal speed-table lap (12/02: 1.12 makes it reachable)')
+    p.add_argument('--lap_bonus_skip_first', type=int, default=0, help='1 = no bonus for lap 1 (standing start)')
+    p.add_argument('--lap_bonus_signed', type=int, default=0, help='1 = slower laps than the reference are charged too')
+    p.add_argument('--speed_deficit_cost', type=float, default=0.0,
+                   help='per step x max(0, share x race-line plan speed - speed) [m/s] (utils/env.py SPEED_DEFICIT_COST, 12/01)')
+    p.add_argument('--speed_deficit_share', type=float, default=0.85)
     p.add_argument('--uncapped_prob', type=float, default=0.5,
                    help='share of training episodes without a speed cap (a capped car gets no speed signal)')
     p.add_argument('--hard_prob', type=float, default=0.0,
@@ -367,10 +373,11 @@ def env_config(args):
                 STEER_RATE_COST=args.steer_rate_cost, STRAIGHT_STEER_COST=args.straight_steer_cost,
                 STRAIGHT_HEADING_COST=args.straight_heading_cost, STRAIGHT_OFFSET_COST=args.straight_offset_cost,
                 STRAIGHT_BACK=args.straight_back, STRAIGHT_ENTRY_RESET=bool(args.straight_entry_reset),
-                STRAIGHT_CURV=args.straight_curv, STRAIGHT_V_REF=args.straight_v_ref, BAY_COST=args.bay_cost, LINE_COST=args.line_cost, LINE_MARGIN=args.line_margin, TIME_COST=args.time_cost, WALL_COST=args.wall_cost,
+                STRAIGHT_CURV=args.straight_curv, STRAIGHT_V_REF=args.straight_v_ref, SPEED_DEFICIT_COST=args.speed_deficit_cost,
+                SPEED_DEFICIT_SHARE=args.speed_deficit_share, BAY_COST=args.bay_cost, LINE_COST=args.line_cost, LINE_MARGIN=args.line_margin, TIME_COST=args.time_cost, WALL_COST=args.wall_cost,
                 WALL_MARGIN=args.wall_margin, LAT_COST=args.lat_cost, LAT_GRIP_SHARE=args.lat_grip_share,
                 LAT_ACC_MODE=args.lat_acc_mode,
-                LAP_BONUS=args.lap_bonus, uncapped_prob=args.uncapped_prob,
+                LAP_BONUS=args.lap_bonus, LAP_BONUS_REF_SCALE=args.lap_bonus_ref_scale, LAP_BONUS_SKIP_FIRST=bool(args.lap_bonus_skip_first), LAP_BONUS_SIGNED=bool(args.lap_bonus_signed), uncapped_prob=args.uncapped_prob,
                 STUCK_TIME=args.stuck_time, STUCK_DIST=args.stuck_dist, BACKWARD_DIST=args.backward_dist,
                 HARD_PROB=args.hard_prob, HARD_FRAC=args.hard_frac, open_train=args.open_train_share > 0,
                 real_train=list(args.real_tracks) if args.real_train_share > 0 else [], short_train=args.short_share > 0)

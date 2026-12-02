@@ -380,6 +380,13 @@ class F1Wrapper(gym.Wrapper):
     LAT_COST = 0.0            # per m/s^2 of lateral acceleration above LAT_GRIP_SHARE * mu * g
     LAT_GRIP_SHARE = 0.8
     LAP_BONUS = 0.0           # per second a completed lap beats the expert-pace estimate (_reference_lap)
+    # (12/02) the ideal speed-table lap is ~10 % faster than any policy lap (lap 2: Practice 7.88 vs 7.21 s, Hall 1.11x,
+    # 2025 1.10x; lap 1 1.19x from standstill), so the bonus never fired in PPO 34/35. Reference x this scale, lap 1 optional.
+    LAP_BONUS_REF_SCALE = 1.0
+    LAP_BONUS_SKIP_FIRST = False
+    # (12/02) signed: a lap slower than the reference costs as much per second as a faster one earns. Clamped at 0
+    # (PPO 36) the bonus vanished on the narrow courses once they drifted past the reference, and they slowed again.
+    LAP_BONUS_SIGNED = False
     # extra steering-rate cost where the track ahead is straight (PPO 7 option, 0 = off): the 11/24 car weaved
     # +-20 cm at ~1 Hz on straights. Only on straights, so quick hard steering in corners is not discouraged.
     STRAIGHT_STEER_COST = 0.0 # per (normalized steering command - its ~0.5 s moving average)^2 on straights: a weave of
@@ -404,6 +411,13 @@ class F1Wrapper(gym.Wrapper):
     # 11/25 PPO 15: charged in the episodes without localization too, it was 10-70x the calibrated 0.01 per step
     # (-0.1 .. -0.7), the returns spread (scale 138 -> 220), KL jumped to 0.06-0.07 and the car slowed every update
     LINE_CAP = 0.5
+    # (12/01) speed deficit: per step, SPEED_DEFICIT_COST x max(0, SPEED_DEFICIT_SHARE x plan - speed) [m/s], plan =
+    # the race line's speed table at the car's position (capped). PPO 31 got faster on long tracks but slower on narrow
+    # / practice ones (braked early before hairpins, under-used straights): the lap-time signal there (time cost 0.1 /
+    # step) was tiny next to the crash cost. Share 0.85: the expert drives ~0.89 of the plan, so expert-like driving
+    # is ~free and only early braking / slow straights pay. 0 = off
+    SPEED_DEFICIT_COST = 0.0
+    SPEED_DEFICIT_SHARE = 0.85
     STRAIGHT_V_REF = 0.0      # [m/s] > 0: that cost is per meter driven (x progress / (V_REF dt)), the same as per step at
                               # V_REF. 11/25 PPO 7 (per step, 15): a correction cost 2.7x more per meter at 3 m/s than at 8;
                               # update 60 stopped correcting drifts on straights at caps 3-4 (0/22 finished at cap 3)
@@ -527,8 +541,10 @@ class F1Wrapper(gym.Wrapper):
             raise ValueError('unknown lateral acceleration mode: ' + str(self.LAT_ACC_MODE))
         lat_cost = self.LAT_COST * max(0.0, abs(lat_signal) - self.LAT_GRIP_SHARE * float(self.params['mu']) * 9.81)
         lap_bonus = 0.0
-        if lap_done is not None and self.LAP_BONUS > 0 and np.isfinite(self.ref_lap):
-            lap_bonus = self.LAP_BONUS * max(0.0, self.ref_lap - lap_done)
+        if (lap_done is not None and self.LAP_BONUS > 0 and np.isfinite(self.ref_lap)
+                and not (self.LAP_BONUS_SKIP_FIRST and len(self.lap_times) <= 1)):
+            gain = self.LAP_BONUS_REF_SCALE * self.ref_lap - lap_done
+            lap_bonus = self.LAP_BONUS * (gain if self.LAP_BONUS_SIGNED else max(0.0, gain))
 
         bay_cost = self.BAY_COST * self.out_of_corridor() if self.BAY_COST > 0 else 0.0
         line_cost = 0.0
@@ -537,9 +553,24 @@ class F1Wrapper(gym.Wrapper):
             off = abs(self._line_ref().lateral(float(st[0]), float(st[1])))
             line_cost = min(self.LINE_COST * max(0.0, off - self.LINE_MARGIN) ** 2, self.LINE_CAP)
 
+        deficit_cost = 0.0
+        # not in the deliberately hard episodes (low grip, long delay: they teach care), and the plan speed scaled to
+        # this episode's grip (corner speed ~ sqrt(grip)): with the nominal plan everywhere PPO 34 learned to overspeed
+        # on slippery episodes (worst-case completion 82.6 -> 72.5 % by update 20)
+        if self.SPEED_DEFICIT_COST > 0 and not getattr(self, 'hard', False):
+            st = self.vehicle_state()
+            ref = self._line_ref()
+            i = ref.project(float(st[0]), float(st[1]))
+            plan_grip = float((self.preview_cfg.get('plan') or {}).get('grip', 0.0) or 0.0)
+            scale = np.sqrt(min(1.2, float(self.params['mu']) * 9.81 / plan_grip)) if plan_grip > 0 else 1.0
+            vp = float(ref.v[i]) * scale
+            if self.speed_cap is not None and self.speed_cap > 0:
+                vp = min(vp, float(self.speed_cap))
+            deficit_cost = self.SPEED_DEFICIT_COST * max(0.0, self.SPEED_DEFICIT_SHARE * vp - float(st[3]))
+
         # final reward
         reward = (forward_reward - collision_cost - steer_cost - straight_cost - time_cost - wall_cost - lat_cost
-                  - bay_cost - line_cost + lap_bonus)
+                  - bay_cost - line_cost - deficit_cost + lap_bonus)
         reward_dict = {'forward_reward': forward_reward,
                        'straight_heading_cost': straight_heading_cost, 'straight_offset_cost': straight_offset_cost,
                        'collision_cost': collision_cost,
@@ -551,7 +582,7 @@ class F1Wrapper(gym.Wrapper):
                        'lat_acc_reward': float(lat_signal),
                        'lat_acc_yaw_proxy': float(self.lat_acc),
                        'bay_cost': bay_cost,
-                       'line_cost': line_cost,
+                       'line_cost': line_cost, 'deficit_cost': deficit_cost,
                        'lap_bonus': lap_bonus}
         return reward, reward_dict
     # ======================================================================== #

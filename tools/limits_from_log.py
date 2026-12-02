@@ -135,7 +135,7 @@ def analyze(t, xy, yaw, good, v_odom, cmd, fault, current):
     # traction-limit hints: acceleration right when the wheels started to spin / lock
     s['accel_at_spin_onset'] = float(np.median(a[np.r_[False, spin[1:] & ~spin[:-1]]])) if spin.any() else None
     s['decel_at_lock_onset'] = float(-np.median(a[np.r_[False, lock[1:] & ~lock[:-1]]])) if lock.any() else None
-    series = dict(t=t, v=v, v_loc=v_loc_s, v_wheel=vw, cmd=cmd, a=a, a_y=a_y, spin=spin, lock=lock, fault=flt, good=good)
+    series = dict(r=r, t=t, v=v, v_loc=v_loc_s, v_wheel=vw, cmd=cmd, a=a, a_y=a_y, spin=spin, lock=lock, fault=flt, good=good)
     return s, series
 
 
@@ -171,7 +171,29 @@ def load(log, map_dir, track, t0, t1, laser_x):
             fault = np.interp(t, c['t'], c['state.fault_code'].astype(float)) > 0.5
         if 'state.current_motor' in c:
             current = np.interp(t, c['t'], c['state.current_motor'].astype(float))
-    return t, xy, interp(ts, yaw), good, v_odom, cmd, fault.astype(float), current, p0
+    ds = d[np.isfinite(d['cmd_steer'])] if 'cmd_steer' in d else d.iloc[:0]
+    steer = interp(ds['t'], ds['cmd_steer']) if len(ds) else np.full(len(t), np.nan)
+    return t, xy, interp(ts, yaw), good, v_odom, cmd, fault.astype(float), current, p0, steer
+
+
+def steering_delay(t, v, r, cmd_steer, wheelbase=0.34, gains=(0.866, 1.012), lags=np.arange(0.0, 0.41, 0.025)):
+    '''delay [s] from the steering command to the car's turning: the lag at which the yaw rate the command asks for
+       (v tan(wheel angle) / L, wheel angle = command / calibration gain per side) best matches the measured yaw rate
+       (localization heading slope). Includes servo, linkage and tire response. Returns (delay, correlation, per-lag)'''
+    wheel = np.where(cmd_steer > 0, cmd_steer / gains[0], cmd_steer / gains[1])
+    ok0 = np.isfinite(r) & np.isfinite(wheel) & (v > 1.0)
+    out = []
+    for lag in lags:
+        k = int(round(lag / DT))
+        want = v[:len(v) - k] * np.tan(wheel[:len(v) - k]) / wheelbase if k else v * np.tan(wheel) / wheelbase
+        got = r[k:]
+        m = ok0[:len(v) - k] & ok0[k:]
+        out.append(float(np.corrcoef(want[m], got[m])[0, 1]) if m.sum() > 100 else np.nan)
+    out = np.array(out)
+    if not np.isfinite(out).any():
+        return np.nan, np.nan, out
+    i = int(np.nanargmax(out))
+    return float(lags[i]), float(out[i]), out
 
 
 def plot(series, png, title):
@@ -242,7 +264,7 @@ def main():
     a = ap.parse_args()
     if a.selftest:
         raise SystemExit(0 if selftest() else 1)
-    t, xy, yaw, good, v_odom, cmd, fault, current, p0 = load(a.log, a.map, a.track, a.t0, a.t1, a.laser_x)
+    t, xy, yaw, good, v_odom, cmd, fault, current, p0, steer = load(a.log, a.map, a.track, a.t0, a.t1, a.laser_x)
     if p0 is None:
         raise SystemExit('no start pose: give --t0 where the car stands on the course')
     s, ser = analyze(t, xy, yaw, good, v_odom, cmd, fault, current)
@@ -260,6 +282,9 @@ def main():
     print(f"  cornering: sustained max {f(s['lat_sustained_max'])}, p98 {f(s['lat_p98'])} m/s^2; combined p98 {f(s['combined_p98'])}")
     print(f"  wheel spin {s['wheel_spin_s']:.2f} s (accel at onset {f(s['accel_at_spin_onset'])}), wheel lock {s['wheel_lock_s']:.2f} s "
           f"(decel at onset {f(s['decel_at_lock_onset'])})")
+    dl, cc, _ = steering_delay(ser['t'], ser['v'], ser['r'], steer)
+    s['steering_delay_s'], s['steering_delay_corr'] = dl, cc
+    print(f"  steering delay (command -> yaw rate, best match): {f(dl)} s (correlation {f(cc)}; 11/24 car 0.12 s, sim nominal 0.12)")
     print('  note: values are LOWER bounds (what the car did) unless the wheels slipped there or they plateau over runs')
     if a.png:
         plot(ser, a.png, name)

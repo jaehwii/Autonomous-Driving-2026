@@ -381,6 +381,7 @@ def main():
     ap.add_argument('--v_max', type=float, default=LIMITS['v_max'], help='[m/s] speed cap')
     ap.add_argument('--clearance', type=float, default=CLEARANCE)
     ap.add_argument('--steer_share', type=float, default=STEER_SHARE, help='share of full lock allowed (0.5 m curvature)')
+    ap.add_argument('--rate_share', type=float, default=RATE_SHARE, help='share of the servo speed sv_max allowed')
     ap.add_argument('--iters', type=int, default=3000)
     ap.add_argument('--extra', nargs='*', default=[], help='extra start lines (same map), e.g. Codex candidates')
     ap.add_argument('--scales', nargs='+', type=float, default=None, help='coarse-to-fine knot spacings [m] (default 2 1 0.5)')
@@ -390,10 +391,11 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     lim = dict(LIMITS, a_lat=a.a_lat, a_acc=a.a_acc, a_brake=a.a_brake, v_max=a.v_max)   # must equal the training speed table
     globals()['STEER_SHARE'] = a.steer_share          # read by Problem (kmax)
+    globals()['RATE_SHARE'] = a.rate_share
     if a.scales:
         globals()['SCALES'] = tuple(a.scales)
         globals()['KNOT'] = min(a.scales)
-    rep = dict(limits=lim, clearance=a.clearance, steer_share=a.steer_share, rate_share=RATE_SHARE, tracks=[])
+    rep = dict(limits=lim, clearance=a.clearance, steer_share=a.steer_share, rate_share=a.rate_share, tracks=[])
     for t in a.tracks:
         print(os.path.basename(t), flush=True)
         r, line = optimize_track(t, a.clearance, lim, a.extra if len(a.tracks) == 1 else (), a.iters, starts=a.starts)
