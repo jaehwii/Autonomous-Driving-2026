@@ -25,7 +25,7 @@ track_preview:
 #   speed loop: car accel and decel ~3.2-4.5 x (command - speed) for leads up to 1 m/s (sim had 10) -> speed_gain
 #   straight-line accel ~3-4 m/s^2 (motor current flat at ~30 A; 5.0 was a p98 peak) -> a_max
 #   braking: ~2.5-2.9 m/s^2 for drops up to 1 m/s, only 1.2-2.2 for bigger drops (motor current ~0: the car coasts) -> a_brake
-#   true / commanded wheel speed 1.04-1.05 (VESC erpm gain) -> speed_cmd_scale (odom reading = true / scale, utils/env.py)
+#   true / commanded wheel speed 1.04-1.05 (VESC erpm gain) -> fixed on the car 12/03 (gain 2975); speed_cmd_scale ~1.0 residual
 #   lateral 7.8-7.9 m/s^2 = mu ~0.80 -> nominal mu 0.75 x 1.0-1.15
 #   understeer (front tire stiffness x0.55-0.85) NOT used: with it p39 crashed at cap 4 where the car drove 396 m clean
 #   speed command slew limit 6 / 10 m/s per s (same as agent_preview_p39.yaml): battery-checker alarms / VESC fault 4
@@ -35,10 +35,12 @@ sim2real:
   - 3.0
   - 4.5
   speed_gain_nominal: 3.7
+  # 12/03: the car's speed_to_erpm_gain was corrected 3100 -> 2975 (vesc.yaml, master 30a12fa), so commands and /odom are
+  # the true speed; only the residual calibration error stays (12/02 runs: k 1.039-1.045 around the 1.042 used)
   speed_cmd_scale:
-  - 1.02
-  - 1.07
-  speed_cmd_scale_nominal: 1.045
+  - 0.98
+  - 1.03
+  speed_cmd_scale_nominal: 1.0
   a_max:
   - 3.5
   - 4.6
