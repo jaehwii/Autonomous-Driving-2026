@@ -13,7 +13,7 @@ walls, near = read_walls('maps/run_1202_1938')
 cfg=yaml.safe_load(open('src/f1tenth/configs/task/f1tenth_preview.yaml')); pv=cfg.get('track_preview', cfg.get('preview'))
 T='src/f1tenth/installation/maps_real/Qualify1202.npz'
 RUNS=[('2156',38,110),('2146',33,70),('2054',62,176),('2042',66,208),('1957',26,74)]
-VARS={'old':dict(deskew=False,yaw_from_icp=False),'deskew':dict(deskew=True,yaw_from_icp=False),'yaw':dict(deskew=False,yaw_from_icp=True),'both':dict(deskew=True,yaw_from_icp=True)}
+VARS={'old':dict(deskew=False,yaw_from_icp=False),'pf':dict(method='pf',n_particles=1000)}   # 12/03: particle filter (utils/localizer_pf.py); earlier: deskew / yaw_from_icp variants
 for run,ta,tb in RUNS:
     L=f'logs/run_1202_{run}_extracted'
     z=np.load(f'{L}/scan.npz'); R=z['ranges']; ts=z['t']; ang=float(z['angle_min'])+np.arange(R.shape[1])*float(z['angle_increment'])

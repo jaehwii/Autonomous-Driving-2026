@@ -357,7 +357,12 @@ class CarPreview:
         from utils.preview import TrackPreview
         self.log = log
         self.cfg = preview_cfg
-        self.loc = ScanLocalizer(map_dir, laser_x=laser_x, **loc_cfg)
+        method = loc_cfg.pop('method', 'icp')      # 'icp' (ScanLocalizer) or 'pf' (utils/localizer_pf.ParticleLocalizer)
+        if method == 'pf':
+            from utils.localizer_pf import ParticleLocalizer
+            self.loc = ParticleLocalizer(map_dir, laser_x=laser_x, **loc_cfg)
+        else:
+            self.loc = ScanLocalizer(map_dir, laser_x=laser_x, **loc_cfg)
         self.shift = float(laser_x) - float(lidar_pos_offset)      # base_link -> sim pose reference, along x
         other = course_npz[:-8] + '.npz' if course_npz.endswith('_rev.npz') else course_npz[:-4] + '_rev.npz'
         self.tps = {c: TrackPreview(np.asarray(np.load(c)['raceline'], float), preview_cfg)

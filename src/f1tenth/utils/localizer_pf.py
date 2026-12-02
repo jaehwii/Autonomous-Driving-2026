@@ -1,0 +1,336 @@
+'''
+    Particle-filter localization (Monte Carlo localization) on the course map, a drop-in for
+    utils/localizer.ScanLocalizer (same step / global_init / reset / valid interface; CarPreview picks it with
+    loc_method 'pf').
+
+    Adapted from ForzaETH SynPF (github.com/ForzaETH/particle_filter, src/synPF.py, MIT License,
+    Copyright (c) 2024 ForzaETH, full text in src/f1tenth/third_party/ForzaETH_particle_filter_LICENSE; paper: "Robustness Evaluation of Localization Techniques for Autonomous Racing",
+    arXiv 2401.07658), which builds on the MIT RACECAR particle filter:
+      - the MCL loop: resample -> motion model -> sensor model -> weights, particles off the drivable area x0.01
+      - the 'tum' motion model (TUM-improved diff-drive odometry model: the noise grows with the rotation and the
+        travelled distance, so the cloud spreads along a straight where the wheels slip)
+      - the beam sensor model (z_hit / z_short / z_max / z_rand table, squash factor)
+    Changes for this car:
+      - ray casting by a precomputed lookup table (range per free map cell x heading bin, numpy indexing) instead
+        of range_libc: nothing to build on the Jetson; the table is cached next to the map (pf_glt_*.npz)
+      - ROS-free (agent_node and tools/loc_eval_variants.py run the same code)
+      - the wheel odometry's yaw is v*tan(steer)/L (no IMU): at speed the car turns less than that (12/02 understeer),
+        so the rotation noise is larger than SynPF's default and partly scaled with the speed
+      - resampling only when the effective sample size drops (low-variance / systematic)
+      - lost: a share of the particles is redrawn along the course every scan (augmented MCL), so the filter
+        finds the car again by itself; validity from the particle spread and the share of the scan on the map walls
+      - start: the ICP start search of ScanLocalizer (fast, unambiguous starts) seeds the particles around the pose
+      - optional ICP refinement of the particle mean (pf_refine) for cm-level poses
+'''
+import os
+import time
+
+import numpy as np
+from scipy import ndimage
+
+from utils.localizer import ScanLocalizer, wrap, compose, relative, transform
+
+
+def read_grid(map_dir):
+    '''map.yaml + map.pgm -> (free bool (H, W) row 0 = lowest y, resolution, origin xy)'''
+    meta = {}
+    for line in open(os.path.join(map_dir, 'map.yaml')):
+        if ':' in line:
+            k, v = line.split(':', 1)
+            meta[k.strip()] = v.strip()
+    res = float(meta['resolution'])
+    org = np.array([float(x) for x in meta['origin'].strip('[]').split(',')][:2])
+    raw = open(os.path.join(map_dir, meta.get('image', 'map.pgm')), 'rb').read()
+    hdr = raw.split(b'\n', 3)
+    W, H = map(int, hdr[1].split())
+    img = np.frombuffer(hdr[3][:W * H], np.uint8).reshape(H, W)[::-1]
+    return img > 250, res, org
+
+
+def build_glt(free, res, n_theta=180, max_range=10.0):
+    '''range [cells, uint16] from every free cell along n_theta headings to the first non-free cell, by sphere
+    tracing on the distance transform (each step jumps the distance to the nearest wall: ~10-40 steps per ray)'''
+    H, W = free.shape
+    dist = ndimage.distance_transform_edt(free)          # cells to the nearest non-free cell
+    iy, ix = np.nonzero(free)
+    max_c = max_range / res
+    out = np.zeros((len(iy), n_theta), np.uint16)
+    for k in range(n_theta):
+        th = 2 * np.pi * k / n_theta
+        c, s = np.cos(th), np.sin(th)
+        t = np.zeros(len(iy))
+        active = np.ones(len(iy), bool)
+        for _ in range(200):
+            if not active.any():
+                break
+            x = ix[active] + 0.5 + t[active] * c
+            y = iy[active] + 0.5 + t[active] * s
+            xi, yi = np.floor(x).astype(int), np.floor(y).astype(int)
+            inside = (xi >= 0) & (xi < W) & (yi >= 0) & (yi < H)
+            d = np.zeros(len(xi))
+            d[inside] = dist[yi[inside], xi[inside]]
+            hit = (d < 1.0) | ~inside
+            step = np.maximum(d - 0.5, 0.5)
+            ta = t[active]
+            ta = np.where(hit, ta, ta + step)
+            t[active] = ta
+            done = hit | (ta >= max_c)
+            idx = np.nonzero(active)[0]
+            active[idx[done]] = False
+        out[:, k] = np.minimum(t, max_c).astype(np.uint16)
+    return iy, ix, out
+
+
+class ParticleLocalizer(ScanLocalizer):
+    PF_DEFAULT = dict(
+        n_particles=1500,
+        n_beams=60,            # evenly over the 270 deg field (SynPF: 21 'boxed' beams of a corridor)
+        n_theta=180,           # heading bins of the lookup table (2 deg)
+        max_range=10.0,        # [m] UST-10LX
+        z_hit=0.85, z_short=0.10, z_max=0.025, z_rand=0.025,   # SynPF pf2_params.yaml
+        sigma_hit=0.10, lambda_short=0.25, squash=2.2,
+        a1=0.6, a2=0.015, a3=0.5, a4=0.1, lam_thresh=0.1,      # 'tum' motion model (SynPF: 0.5, 0.015, 1.0, 0.1, 0.1; a3 halved for 40 Hz updates)
+        yaw_scale=(0.45, 1.1),  # odom yaw x U(...) per particle at speed: the car turns 1/1.8 of v tan(steer)/L (12/02)
+        yaw_scale_v=1.5,        # [m/s] below this speed the odom yaw is used as is
+        off_track=0.01,         # weight factor of particles on non-free cells
+        ess_frac=0.5,           # resample when the effective sample size < this x N
+        valid_xy=0.15,          # [m] particle std below this (and yaw std below valid_yaw) for a valid pose
+        valid_yaw=0.12,         # [rad]
+        valid_xy_icp=0.35,      # [m] looser spread limit when the ICP refinement of the mean matched
+        explained_min=0.6,      # share of this scan within 10 cm of a map wall at the output pose (0.5 let a pose 2 m behind on a straight through, 12/02 logs; correct: 0.87-0.99)
+        inject_lost=0.10,       # lost: share of particles redrawn along the course each scan
+        inject_track=0.0,       # tracking: (off) share redrawn each scan
+        pf_refine=True,         # ICP on the particle mean (cm accuracy); rejected if it moves > refine_max
+        refine_max=0.3,         # [m]
+        seed=0)
+
+    def __init__(self, map_dir, laser_x=0.13, **cfg):
+        pf_cfg = {k: cfg.pop(k) for k in list(cfg) if k in self.PF_DEFAULT}
+        super().__init__(map_dir, laser_x=laser_x, **cfg)
+        self.pf = dict(self.PF_DEFAULT, **pf_cfg)
+        self.rng = np.random.default_rng(self.pf['seed'])
+        free, self.gres, self.gorg = read_grid(map_dir)
+        self.free = free
+        self._load_glt(map_dir)
+        self._sensor_table()
+        self.parts = None
+        self.w = None
+        self.pf_stats = dict(ms=[])
+
+    # ------------------------------------------------------------------ lookup table + sensor model
+    def _load_glt(self, map_dir):
+        p = self.pf
+        H, W = self.free.shape
+        # cached next to the map, keyed by the map's content (a git checkout changes file times, not contents)
+        import hashlib
+        key = hashlib.sha1(self.free.tobytes() + repr((self.gres, tuple(self.gorg))).encode()).hexdigest()[:16]
+        cache = os.path.join(map_dir, f"pf_glt_{p['n_theta']}_{int(p['max_range'] * 100)}.npz")
+        z = np.load(cache) if os.path.exists(cache) else None
+        if z is not None and 'key' in z.files and str(z['key']) == key:
+            iy, ix, tab = z['iy'], z['ix'], z['tab']
+        else:
+            iy, ix, tab = build_glt(self.free, self.gres, p['n_theta'], p['max_range'])
+            try:
+                np.savez_compressed(cache, iy=iy, ix=ix, tab=tab, key=key)
+            except OSError:
+                pass
+        self.cell_index = -np.ones((H, W), np.int64)
+        self.cell_index[iy, ix] = np.arange(len(iy))
+        self.glt = tab
+        self.max_c = int(round(p['max_range'] / self.gres))
+
+    def _sensor_table(self):
+        '''P(observed range r | expected range d), both in cells, SynPF precompute_sensor_model (log, squashed)'''
+        p = self.pf
+        n = self.max_c + 1
+        sh = p['sigma_hit'] / self.gres
+        ls = p['lambda_short'] * self.gres          # per cell (SynPF divides lambda by the resolution: same here)
+        r = np.arange(n)[:, None].astype(float)
+        d = np.arange(n)[None, :].astype(float)
+        gau = np.exp(-(r - d) ** 2 / (2 * sh * sh))
+        gau /= gau.sum(axis=0, keepdims=True)
+        short = np.where(r <= d, np.exp(-ls * r), 0.0)
+        short /= np.maximum(short.sum(axis=0, keepdims=True), 1e-12)
+        tab = p['z_hit'] * gau + p['z_short'] * short
+        tab[n - 1, :] += p['z_max']
+        tab[:n - 1, :] += p['z_rand'] / (n - 1)
+        tab /= tab.sum(axis=0, keepdims=True)
+        self.log_table = np.log(np.maximum(tab, 1e-12)) / p['squash']
+
+    def _beams(self, ranges, angles):
+        n = self.pf['n_beams']
+        a = np.asarray(angles, float)
+        idx = np.linspace(0, len(a) - 1, n).round().astype(int)
+        r = np.asarray(ranges, float)[idx]
+        r = np.where(np.isfinite(r) & (r > self.cfg['r_min']), np.minimum(r, self.pf['max_range']), self.pf['max_range'])
+        return np.minimum(np.rint(r / self.gres), self.max_c).astype(np.int64), a[idx]
+
+    def _expected(self, parts, beam_angles):
+        '''expected range [cells] of every beam from every particle (laser at laser_x ahead of base_link)'''
+        c, s = np.cos(parts[:, 2]), np.sin(parts[:, 2])
+        lx = parts[:, 0] + self.laser_x * c
+        ly = parts[:, 1] + self.laser_x * s
+        ix = np.floor((lx - self.gorg[0]) / self.gres).astype(np.int64)
+        iy = np.floor((ly - self.gorg[1]) / self.gres).astype(np.int64)
+        H, W = self.free.shape
+        ok = (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H)
+        cell = np.full(len(parts), -1, np.int64)
+        cell[ok] = self.cell_index[iy[ok], ix[ok]]
+        th = (parts[:, 2][:, None] + beam_angles[None, :]) % (2 * np.pi)
+        k = np.rint(th / (2 * np.pi) * self.pf['n_theta']).astype(np.int64) % self.pf['n_theta']
+        exp = np.zeros((len(parts), len(beam_angles)), np.int64)
+        on = cell >= 0
+        exp[on] = self.glt[cell[on][:, None], k[on]]
+        return exp, on
+
+    # ------------------------------------------------------------------ particle set
+    def _spread(self, pose, n, sxy=0.15, syaw=0.12):
+        out = np.empty((n, 3))
+        out[:, 0] = pose[0] + self.rng.normal(0, sxy, n)
+        out[:, 1] = pose[1] + self.rng.normal(0, sxy, n)
+        out[:, 2] = wrap(pose[2] + self.rng.normal(0, syaw, n))
+        return out
+
+    def _course_draw(self, n):
+        '''n poses along the course candidates (centerline, both headings), jittered'''
+        c = self.candidates
+        if c is None or not len(c):
+            return None
+        j = self.rng.integers(0, len(c), n)
+        out = c[j].copy()
+        out[:, 0] += self.rng.normal(0, 0.25, n)
+        out[:, 1] += self.rng.normal(0, 0.25, n)
+        out[:, 2] = wrap(out[:, 2] + self.rng.normal(0, 0.2, n))
+        return out
+
+    def reset(self, pose, odom=None):
+        super().reset(pose, odom)
+        n = self.pf['n_particles']
+        self.parts = self._spread(np.asarray(pose, float), n, 0.08, 0.05)
+        self.w = np.full(n, 1.0 / n)
+        self.pf_lost_scans = 0
+
+    # ------------------------------------------------------------------ one scan
+    def _motion(self, rel, speed):
+        '''SynPF 'tum' model on the odom motion rel (dx, dy, dyaw in the car frame of the last scan)'''
+        p = self.pf
+        n = len(self.parts)
+        dx, dy, dth = rel
+        d_trans = float(np.hypot(dx, dy))
+        if d_trans < 1e-4 and abs(dth) < 1e-4:
+            return
+        d_rot1 = float(np.arctan2(dy, dx)) if d_trans > 0.01 else 0.0
+        if dx < 0 and d_trans > 0.01:                        # reversing
+            d_rot1 = wrap(d_rot1 + np.pi)
+            d_trans = -d_trans
+        d_rot2 = float(wrap(dth - d_rot1))
+        at = abs(d_trans)
+        s_r1 = p['a1'] * abs(d_rot1) + p['a2'] / max(at, p['lam_thresh'])
+        s_r2 = p['a1'] * abs(d_rot2) + p['a2'] / max(at, p['lam_thresh'])
+        s_t = p['a3'] * at + p['a4'] * (abs(d_rot1) + abs(d_rot2))
+        r1 = d_rot1 + self.rng.normal(0, s_r1, n)
+        tr = d_trans + self.rng.normal(s_t / 2 * np.sign(d_trans), s_t, n)   # SynPF: forward bias of half a std
+        r2 = d_rot2 + self.rng.normal(0, s_r2, n)
+        if speed > p['yaw_scale_v']:                          # understeer: the car turns less than the odom yaw
+            k = self.rng.uniform(*p['yaw_scale'], n)
+            r1, r2 = r1 * k, r2 * k
+        h = self.parts[:, 2] + r1
+        self.parts[:, 0] += tr * np.cos(h)
+        self.parts[:, 1] += tr * np.sin(h)
+        self.parts[:, 2] = wrap(self.parts[:, 2] + r1 + r2)
+
+    def _weigh(self, obs, beam_angles):
+        exp, on = self._expected(self.parts, beam_angles)
+        logw = self.log_table[obs[None, :], exp].sum(axis=1)
+        logw = np.where(on, logw, logw + np.log(self.pf['off_track']) - 50.0)
+        return logw
+
+    def _resample(self):
+        n = len(self.w)
+        ess = 1.0 / np.sum(self.w ** 2)
+        if ess >= self.pf['ess_frac'] * n:
+            return
+        u = (self.rng.random() + np.arange(n)) / n
+        idx = np.minimum(np.searchsorted(np.cumsum(self.w), u), n - 1)
+        self.parts = self.parts[idx]
+        self.w = np.full(n, 1.0 / n)
+
+    def _mean(self):
+        w = self.w
+        x, y = float(np.sum(w * self.parts[:, 0])), float(np.sum(w * self.parts[:, 1]))
+        yaw = float(np.arctan2(np.sum(w * np.sin(self.parts[:, 2])), np.sum(w * np.cos(self.parts[:, 2]))))
+        sxy = float(np.sqrt(np.sum(w * ((self.parts[:, 0] - x) ** 2 + (self.parts[:, 1] - y) ** 2))))
+        syaw = float(np.sqrt(np.sum(w * wrap(self.parts[:, 2] - yaw) ** 2)))
+        return np.array([x, y, yaw]), sxy, syaw
+
+    def step(self, ranges, angles, odom):
+        '''odom: (x, y, yaw) of the wheel odometry at this scan. returns (pose, valid, info)'''
+        if self.pose is None or self.parts is None:
+            return None, False, {}
+        t0 = time.perf_counter()
+        p = self.pf
+        odom = np.array(odom, float)
+        if not np.all(np.isfinite(odom)):
+            odom = self.last_odom if self.last_odom is not None else np.zeros(3)
+        rel = np.zeros(3) if self.last_odom is None else relative(self.last_odom, odom)
+        self.last_odom = odom
+        speed = float(np.hypot(rel[0], rel[1])) * 40.0
+        info = {}
+        self.stats['steps'] += 1
+        # 1. lost: redraw a share along the course (augmented MCL); 2. motion; 3. weights from the scan
+        k_inj = p['inject_lost'] if self.lost else p['inject_track']
+        if k_inj > 0 and self.candidates is not None:
+            m = int(k_inj * len(self.parts))
+            new = self._course_draw(m)
+            if new is not None:
+                j = self.rng.choice(len(self.parts), m, replace=False)
+                self.parts[j] = new
+                self.w[j] = 1.0 / len(self.w)
+                self.w /= self.w.sum()
+        self._motion(rel, speed)
+        obs, ba = self._beams(ranges, angles)
+        logw = self._weigh(obs, ba) + np.log(np.maximum(self.w, 1e-300))
+        logw -= logw.max()
+        w = np.exp(logw)
+        self.w = w / w.sum()
+        mean, sxy, syaw = self._mean()
+        self._resample()
+        info.update(pf_sxy=sxy, pf_syaw=syaw)
+        # 4. pose: the particle mean, refined by ICP when that agrees
+        pose = mean
+        src = self.points(ranges, angles)
+        res, n_in, good_icp = np.inf, 0, False
+        if p['pf_refine'] and len(src) >= 50 and sxy < 2 * p['valid_xy']:
+            q, res, n_in, good_icp = self.match(src, mean)
+            if good_icp and np.hypot(*(q[:2] - mean[:2])) < p['refine_max'] and abs(wrap(q[2] - mean[2])) < 0.2:
+                pose = q
+                # pull the cloud toward the refined pose a little (keeps the filter and the output together)
+                self.parts[:, :2] += 0.5 * (q[:2] - mean[:2])
+                self.parts[:, 2] = wrap(self.parts[:, 2] + 0.5 * wrap(q[2] - mean[2]))
+        ex = self.explained(src, pose) if len(src) >= 50 else 0.0
+        kr = self.cfg['ema_rate']
+        self.ema = (1 - kr) * self.ema + kr * ex
+        # valid: the cloud is tight, or the ICP refinement of its mean matched (at speed the motion noise widens the
+        # cloud although the mean is right; first offline run: 62 % valid above 5 m/s on run 2156 with the spread
+        # alone) -- and the scan fits the map there (this scan and the running mean)
+        tight = (sxy < p['valid_xy'] and syaw < p['valid_yaw']) or (pose is not mean and sxy < p['valid_xy_icp'])
+        ok = tight and self.ema >= self.cfg['explained_track'] and ex >= p['explained_min']
+        if ok:
+            self.bad = 0
+            if self.lost:
+                self.lost = False
+                self.confirm = self.cfg['confirm_local']
+                info['recovered'] = True
+                self.stats['recovered'] += 1
+            self.confirm = max(self.confirm - 1, 0)
+            self.stats['accepted'] += 1
+        else:
+            self.bad += 1
+            if self.bad >= self.cfg['hold'] and not self.lost:
+                self.lost = True
+                self.confirm = 0
+        self.pose = pose
+        self.valid = not self.lost and self.bad < self.cfg['hold'] and self.confirm == 0
+        info.update(res=res, inliers=n_in, accepted=bool(ok), explained=ex, confirming=self.confirm)
+        self.pf_stats['ms'].append((time.perf_counter() - t0) * 1000)
+        return self.pose.copy(), self.valid, info

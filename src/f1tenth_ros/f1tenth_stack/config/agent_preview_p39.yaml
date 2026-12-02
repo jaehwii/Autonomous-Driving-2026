@@ -32,6 +32,11 @@ agent_node:
     # sudden speed-command steps (current jumps to ~30 A). Slew limit [m/s per s], 0 = off (same in the simulator).
     speed_slew_up: 6.0
     speed_slew_down: 10.0
+    # 12/03: particle-filter localization (utils/localizer_pf.py, after ForzaETH SynPF). Replay of the 12/02 logs with this
+    # node: run 2156 99 % valid (car live 70 %, old icp offline 88 %), run 2054 93 % (icp 76 %, longest loss 16 s -> 2.7 s).
+    # Back to the old one: loc_method icp
+    loc_method: pf
+    pf_particles: 1000
     lost_stop: 0.0      # 12/03: off (was 0.3 s -> stop): p39 keeps driving on LiDAR when the localization is lost (see fallback below)
     # 11/26: localization lost > lost_switch -> the LiDAR-only PPO 12 u190 drives (143 m clean at cap 4 on Practice1126)
     # at most fallback_speed_limit, while the localization keeps searching; back to the preview model once valid

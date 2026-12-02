@@ -86,6 +86,10 @@ class AgentNode(Node):
     self.declare_parameter('map_dir', '')         # e.g. maps/run_1126_1030 (map.yaml / map.pgm of the same run)
     self.declare_parameter('laser_x', 0.13)       # [m] base_link -> laser (bringup_launch.py static transform)
     self.declare_parameter('loc_stride', 3)       # every n-th beam for the scan matching (4 if a step takes > 10 ms)
+    # (12/03) 'icp': utils/localizer.ScanLocalizer (one pose, odom + ICP); 'pf': utils/localizer_pf.ParticleLocalizer
+    # (particle filter after ForzaETH SynPF + ICP refinement). Offline on the 12/02 logs: pf 93-99 % valid vs icp 76-89 %
+    self.declare_parameter('loc_method', 'icp')
+    self.declare_parameter('pf_particles', 1500)
     # localization lost longer than this [s] -> speed 0 (brake, the model keeps steering) until it is valid again.
     # The 11/25 preview model drives poorly on LiDAR alone (IL 13 r3, whole run without localization: 9 % of the
     # eval tracks at cap 8, 53 % of the short courses). <= 0: keep driving
@@ -242,7 +246,9 @@ class AgentNode(Node):
       t0 = time.monotonic()
       self.carpv = CarPreview(course, map_dir, self.obs_cfg['preview'], laser_x=float(self.get_parameter('laser_x').value),
                               lidar_pos_offset=lidar_off, log=self.get_logger().info,
-                              stride=int(self.get_parameter('loc_stride').value))
+                              stride=int(self.get_parameter('loc_stride').value),
+                              **({'method': 'pf', 'n_particles': int(self.get_parameter('pf_particles').value)}
+                                 if self.get_parameter('loc_method').value == 'pf' else {}))
       self.get_logger().info(f'[preview] course {course}, map {map_dir} ({len(self.carpv.loc.pts)} wall cells, '
                              f'{time.monotonic() - t0:.1f} s); the start pose is searched at the first scan')
       self.loc_pub = self.create_publisher(PoseStamped, 'loc_pose', 10)
