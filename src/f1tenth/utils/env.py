@@ -457,7 +457,9 @@ class F1Wrapper(gym.Wrapper):
         xy = np.stack([rl.xs, rl.ys], axis=1).astype(np.float64)
         grip = 0.6 * float(self.params['mu']) * 9.81
         a_max = float(self.params['a_max'])
-        v = speed_profile(xy, self.min_speed, self.speed_cap, grip, a_max, min(a_max, grip))
+        from utils.speed_table import speed as _speed
+        v = _speed(xy, self.min_speed, self.speed_cap, grip, a_max, min(a_max, grip),
+                          combined=bool(self.expert_cfg.get('combined_friction', False)))
         return lap_time(xy, v)
 
     def on_straight(self):

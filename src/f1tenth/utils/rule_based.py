@@ -380,7 +380,7 @@ class RacelinePlanner:
                  max_steer_right=None, sim_agent=None,
                  merge_speed=2.0, a_lat_steer=None, steer_speed_mode='cap', lad_off_gain=0.0,
                  corner_lad_cap=None, corner_lad_kappa=0.5, merge_deadband=0.0, merge_power=1.0,
-                 merge_dist_straight=None, straight_kappa=0.15, straight_ahead=3.0):
+                 merge_dist_straight=None, straight_kappa=0.15, straight_ahead=3.0, combined=False):
         from utils.raceline import speed_profile
         self.merge_dist = merge_dist
         # far from the line the expert slows towards this, not towards v_min (with min_speed 0.5 it
@@ -439,7 +439,8 @@ class RacelinePlanner:
         # look-ahead grows with the distance from the race line (11/23): on the line nothing changes, off it
         # (DAgger states, disturbances) the correction is gentler instead of a sharp steer back
         self.lad_off_gain = lad_off_gain
-        self.v_profile = speed_profile(xy, v_min, v_max, a_lat, a_acc, a_brake)
+        from utils.speed_table import speed as _speed
+        self.v_profile = _speed(xy, v_min, v_max, a_lat, a_acc, a_brake, combined=combined)
         if merge_dist_straight is not None:
             from utils.raceline import curvature_smooth
             k = np.abs(curvature_smooth(xy, span=1.0))

@@ -107,14 +107,113 @@ def curvature_np(xy, span):
     return curvature_smooth(xy, span=span)
 
 
+def taut_reference(center, dist, origin, res, clearance, ds=0.2, iters=4000, max_step=0.03, log=None):
+    '''Reference path that does not depend on how the centerline was drawn (12/02): the shortest closed path in the
+       free space with the same topology as the centerline (a rubber band), kept at least min(clearance, local
+       half-width) from the walls. Dead-end pockets and detours of a hand-drawn centerline cost length, so the band
+       pulls out of them; corners are hugged on the inside, which leaves the whole corridor width outside the
+       reference for the optimizer. Moves are capped and never cross an occupied cell (no jumping through thin
+       walls into the next corridor).'''
+    from utils.raceline import resample_closed, tangents_normals
+    H, W = dist.shape
+    gy, gx = np.gradient(dist)
+
+    def at(a, p):
+        ij = np.floor((p - origin) / res).astype(int)
+        ij[:, 0] = np.clip(ij[:, 0], 0, W - 1)
+        ij[:, 1] = np.clip(ij[:, 1], 0, H - 1)
+        return a[ij[:, 1], ij[:, 0]]
+
+    def free_move(p0, p1):
+        ok = np.ones(len(p0), bool)
+        for f in (0.25, 0.5, 0.75, 1.0):
+            ok &= at(dist, p0 + f * (p1 - p0)) > res
+        return np.where(ok[:, None], p1, p0)
+
+    p, _ = resample_closed(center, ds)
+    _, nrm = tangents_normals(p)                             # never ask more than the narrowest corridor gives
+    offset_bounds(p, nrm, dist, origin, res, clearance)
+    need = min(clearance, 0.9 * float(offset_bounds.best_d.min()))
+    for it in range(iters):
+        if it and it % 25 == 0:                               # keep the spacing even (linear: no overshoot into walls)
+            q = np.vstack([p, p[:1]])
+            s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
+            n = max(int(round(s[-1] / ds)), 16)
+            si = np.linspace(0, s[-1], n, endpoint=False)
+            p = np.stack([np.interp(si, s, q[:, 0]), np.interp(si, s, q[:, 1])], 1)
+        mid = 0.5 * (np.roll(p, 1, 0) + np.roll(p, -1, 0))
+        d = mid - p
+        nd = np.linalg.norm(d, axis=1, keepdims=True)
+        p = free_move(p, p + d * np.minimum(1.0, max_step / (nd + 1e-12)))
+        for _ in range(3):                                    # back out to the required wall distance (uphill)
+            dd = at(dist, p)
+            low = dd < need
+            if not low.any():
+                break
+            g = np.stack([at(gx, p), at(gy, p)], 1)
+            gn = np.linalg.norm(g, axis=1, keepdims=True)
+            step = np.where(low[:, None], g / (gn + 1e-12) * np.minimum(max_step, (need - dd)[:, None]), 0.0)
+            p = free_move(p, p + step)
+    k = int(np.argmin(np.sum((p - center[0]) ** 2, 1)))     # same start as the centerline
+    p = np.roll(p, -k, 0)
+    for _ in range(5):                                        # light smoothing of the polyline kinks
+        p = free_move(p, 0.5 * p + 0.25 * (np.roll(p, 1, 0) + np.roll(p, -1, 0)))
+    if log:
+        L0 = np.sum(np.linalg.norm(np.diff(np.vstack([center, center[:1]]), axis=0), axis=1))
+        L1 = np.sum(np.linalg.norm(np.diff(np.vstack([p, p[:1]]), axis=0), axis=1))
+        log(f'  reference: taut path {L1:.2f} m (centerline {L0:.2f} m), wall distance min {at(dist, p).min():.2f} m')
+    return p
+
+
+def centered_reference(ref, dist, origin, res, iters=10, ds=0.1):
+    '''Centerline for the track file (12/02): the taut reference moved to the middle of the corridor it runs in.
+       Each side's wall distance along the normal (connected free run only) is capped at the median half-width,
+       so a dead-end pocket or a run-off beside the corridor does not pull the center into it (around a wall tip
+       the center then keeps the median half-width from the tip, as in a corridor of the usual width).
+       Returns (center, w_left, w_right) with the capped widths (the corridor without pockets, as track_gen's
+       w_left / w_right, which the bay cost compares against).'''
+    from utils.raceline import resample_closed, tangents_normals
+    H, W = dist.shape
+    offs = np.arange(0.0, 3.0, 0.01)
+
+    def side(p, nrm):
+        out = np.zeros(len(p))
+        for i in range(len(p)):
+            q = p[i] + offs[:, None] * nrm[i]
+            ij = np.floor((q - origin) / res).astype(int)
+            ok = (ij[:, 0] >= 0) & (ij[:, 0] < W) & (ij[:, 1] >= 0) & (ij[:, 1] < H)
+            d = np.zeros(len(offs))
+            d[ok] = dist[ij[ok, 1], ij[ok, 0]]
+            blocked = np.where(d <= res * 0.5)[0]
+            out[i] = offs[blocked[0]] if len(blocked) else offs[-1]
+        return out
+
+    p, _ = resample_closed(np.asarray(ref, float), ds)
+    for _ in range(iters):
+        _, n = tangents_normals(p)
+        wl, wr = side(p, n), side(p, -n)
+        cap = float(np.median(0.5 * (wl + wr)))
+        wl, wr = np.minimum(wl, cap), np.minimum(wr, cap)
+        shift = 0.5 * (wl - wr)
+        k = np.ones(21) / 21.0                                 # smooth the shift over ~2 m
+        shift = np.convolve(np.r_[shift[-10:], shift, shift[:10]], k, 'valid')
+        p = p + shift[:, None] * n
+        p, _ = resample_closed(p, ds)
+    _, n = tangents_normals(p)
+    wl, wr = side(p, n), side(p, -n)
+    cap = 1.5 * float(np.median(0.5 * (wl + wr)))           # widths: real walls, pockets cut at 1.5 x the usual
+    return p, np.minimum(wl, cap), np.minimum(wr, cap)
+
+
 class Problem:
-    def __init__(self, z, clearance=CLEARANCE, limits=LIMITS, knot=KNOT):
+    def __init__(self, z, clearance=CLEARANCE, limits=LIMITS, knot=KNOT, reference=None):
         import torch
         from scipy.ndimage import distance_transform_edt
         from utils.raceline import resample_closed, tangents_normals
         self.torch = torch
         self.z, self.limits = z, dict(limits)
-        center, L = resample_closed(z['centerline'].astype(float), FINE)
+        ref = z['centerline'].astype(float) if reference is None else np.asarray(reference, float)
+        center, L = resample_closed(ref, FINE)
         self.N = len(center)
         self.L = L
         self.ds_c = L / self.N
@@ -327,10 +426,47 @@ class Problem:
 
 
 def optimize_track(path, clearance=CLEARANCE, limits=LIMITS, extra=(), iters=3000, log=print,
-                   starts=('centerline', 'min_curvature', 'stored')):
+                   starts=('centerline', 'min_curvature', 'stored'), reference='taut', passes=3):
+    '''reference: 'taut' (default, 12/02) = taut_reference() from the map, independent of the drawn centerline;
+       'centerline' = the stored centerline (before 12/02: its detours, e.g. into a dead-end pocket, fixed the
+       line's route). passes: after the first optimization the best line becomes the reference and is optimized
+       again from zero offset (its normals span the corridor where the line actually runs).'''
     z = np.load(path)
     t0 = time.time()
-    prob = Problem(z, clearance, limits)
+    ref = None
+    if reference == 'taut':
+        from scipy.ndimage import distance_transform_edt
+        from utils.raceline import resample_closed
+        res_ = float(z['resolution'])
+        dist = distance_transform_edt(z['occupancy'] > 128) * res_
+        ref = taut_reference(resample_closed(z['centerline'].astype(float), 0.1)[0], dist,
+                             np.asarray(z['origin'][:2], float), res_, clearance, log=log)
+    out, line = _optimize(z, path, clearance, limits, extra, iters, log, starts, ref, t0)
+    for k in range(1, passes):
+        if line is None:                   # nothing feasible yet: re-centre on the least infeasible line and retry
+            log(f'  pass {k + 1}: reference = least infeasible line')
+            out2, line2 = _optimize(z, path, clearance, limits, (), iters, log, ('centerline',), out['near_line'], t0)
+            out2['starts'] = {**out['starts'], **{f'pass{k + 1}_{n}': v for n, v in out2['starts'].items()}}
+            if line2 is not None:
+                out2['best']['start'] = f'pass{k + 1}'
+            out, line = out2, line2
+            continue
+        log(f'  pass {k + 1}: reference = best line')
+        out2, line2 = _optimize(z, path, clearance, limits, (), iters, log, ('centerline',), line, t0)
+        if line2 is None or out2['best']['lap_s'] >= out['best']['lap_s'] - 1e-3:
+            break
+        out2['starts'] = {**out['starts'], **{f'pass{k + 1}_{n}': v for n, v in out2['starts'].items()}}
+        out2['best']['start'] = f"pass{k + 1}"
+        out, line = out2, line2
+    out.pop('near_line', None)
+    out['reference'], out['passes'] = reference, passes
+    optimize_track.taut = ref
+    out['seconds'] = time.time() - t0
+    return out, line
+
+
+def _optimize(z, path, clearance, limits, extra, iters, log, starts, ref, t0):
+    prob = Problem(z, clearance, limits, reference=ref)
     make = {'centerline': lambda: np.zeros(prob.K), 'min_curvature': prob.min_curvature_start,
             'stored': lambda: prob.project(z['raceline'])}
     starts = {k: make[k]() for k in starts}
@@ -340,7 +476,7 @@ def optimize_track(path, clearance=CLEARANCE, limits=LIMITS, extra=(), iters=300
     prob.fine_starts = True
     base, _ = prob.check(z['raceline'])
     out = dict(track=os.path.basename(path), knots=prob.K, length_m=prob.L, stored=base, starts={})
-    best = None
+    best, near = None, None
     for name, n_fine in starts.items():
         nit = 0
         for knot in SCALES:                                   # coarse -> fine: escapes poor local optima
@@ -362,6 +498,11 @@ def optimize_track(path, clearance=CLEARANCE, limits=LIMITS, extra=(), iters=300
             f"kmax {res['max_curv']:.2f}/{prob.kmax:.2f}  {'ok' if ok else 'INFEASIBLE'}  ({r.nit} it, {str(r.message)[:40]})")
         if ok and (best is None or res['lap_s'] < best[0]['lap_s']):
             best = (res, p, name)
+        viol = (max(0.0, need - tol - res['clearance_m']) + max(0.0, need - 0.15 - tol - res['body_clearance_m'])
+                + max(0.0, res['max_curv'] / (prob.kmax * 1.05) - 1.0))
+        if near is None or viol < near[0]:
+            near = (viol, p)
+    out['near_line'] = near[1]              # least infeasible line: the next pass's reference when nothing is feasible
     out['seconds'] = time.time() - t0
     if best is None:                       # nothing meets the hard limits (e.g. a turn tighter than the lock allows):
         out['best'] = None                 # keep the stored line; the caller copies it unchanged
@@ -387,6 +528,15 @@ def main():
     ap.add_argument('--scales', nargs='+', type=float, default=None, help='coarse-to-fine knot spacings [m] (default 2 1 0.5)')
     ap.add_argument('--starts', nargs='+', default=['centerline', 'min_curvature', 'stored'],
                     choices=['centerline', 'min_curvature', 'stored'], help='start lines (long tracks: stored only, 1/3 time)')
+    ap.add_argument('--reference', default='taut', choices=['taut', 'centerline'],
+                    help="path the offsets are measured from: 'taut' = shortest wall-clear loop from the map (default), "
+                         "'centerline' = the stored centerline (old behaviour)")
+    ap.add_argument('--recenter', action='store_true',
+                    help='also replace the centerline (and w_left / w_right / length) in the output by the taut '
+                         'reference moved to the corridor middle: removes detours of a hand-drawn centerline (pockets) '
+                         'from progress, starts and the bay cost')
+    ap.add_argument('--passes', type=int, default=3, help='optimization rounds in all; each later round re-centres on the '
+                    'best line (or the least infeasible one when nothing met the limits yet)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     lim = dict(LIMITS, a_lat=a.a_lat, a_acc=a.a_acc, a_brake=a.a_brake, v_max=a.v_max)   # must equal the training speed table
@@ -395,20 +545,33 @@ def main():
     if a.scales:
         globals()['SCALES'] = tuple(a.scales)
         globals()['KNOT'] = min(a.scales)
-    rep = dict(limits=lim, clearance=a.clearance, steer_share=a.steer_share, rate_share=a.rate_share, tracks=[])
+    rep = dict(limits=lim, clearance=a.clearance, steer_share=a.steer_share, rate_share=a.rate_share,
+               reference=a.reference, passes=a.passes, tracks=[])
     for t in a.tracks:
         print(os.path.basename(t), flush=True)
-        r, line = optimize_track(t, a.clearance, lim, a.extra if len(a.tracks) == 1 else (), a.iters, starts=a.starts)
+        r, line = optimize_track(t, a.clearance, lim, a.extra if len(a.tracks) == 1 else (), a.iters, starts=a.starts,
+                              reference=a.reference, passes=a.passes)
         rep['tracks'].append(r)
+        z = np.load(t)
+        d = {k: z[k] for k in z.files}
         if line is None:
-            import shutil
-            shutil.copy(t, os.path.join(a.out, os.path.basename(t)))
             print('  -> no line meets the limits: stored line kept', flush=True)
-        if line is not None:
-            z = np.load(t)
-            d = {k: z[k] for k in z.files}
+        else:
             d['raceline'] = line.astype(np.float32)
-            np.savez_compressed(os.path.join(a.out, os.path.basename(t)), **d)
+        if a.recenter and getattr(optimize_track, 'taut', None) is not None:
+            from scipy.ndimage import distance_transform_edt
+            res_ = float(z['resolution'])
+            org = np.asarray(z['origin'][:2], float)
+            c, wl, wr = centered_reference(optimize_track.taut, distance_transform_edt(z['occupancy'] > 128) * res_, org, res_)
+            k = int(np.argmin(np.sum((c - z['centerline'][0]) ** 2, 1)))     # same start point
+            c, wl, wr = np.roll(c, -k, 0), np.roll(wl, -k), np.roll(wr, -k)
+            L = float(np.sum(np.linalg.norm(np.roll(c, -1, 0) - c, axis=1)))
+            d.update(centerline=c.astype(np.float32), w_left=wl.astype(np.float32), w_right=wr.astype(np.float32), length=L)
+            r['recentered'] = dict(length_m=L, old_length_m=float(z['length']) if 'length' in z.files else None,
+                                   min_width_m=float((wl + wr).min()))
+            print(f"  -> centerline replaced: {L:.2f} m (was {r['recentered']['old_length_m']}), min width {(wl + wr).min():.2f} m", flush=True)
+        np.savez_compressed(os.path.join(a.out, os.path.basename(t)), **d)    # (no new line: the stored one, unchanged)
+        if line is not None:
             b = r['best']
             print(f"  -> {b['start']}: {b['lap_s']:.3f} s vs stored {r['stored']['lap_s']:.3f} s "
                   f"({(b['lap_s'] / r['stored']['lap_s'] - 1) * 100:+.1f} %), {r['seconds']:.0f} s", flush=True)

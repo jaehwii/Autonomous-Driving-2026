@@ -77,8 +77,9 @@ class TrackPreview:
         self.heading = np.arctan2(t[:, 1], t[:, 0])
         self.k = np.clip(curvature_smooth(xy, span=1.0), -3.0, 3.0)
         p = cfg['plan']
-        self.v = speed_profile(xy, p['v_min'], p['v_max'], p['grip_share'] * p['grip'], p['a_acc'],
-                               min(p['a_brake'], p['grip_share'] * p['grip']))
+        from utils.speed_table import speed as _speed
+        self.v = _speed(xy, p['v_min'], p['v_max'], p['grip_share'] * p['grip'], p['a_acc'],
+                               min(p['a_brake'], p['grip_share'] * p['grip']), combined=bool(p.get('combined', False)))
         self.tree = cKDTree(xy)
         self.cfg = cfg
         self.ck = np.round(np.asarray(cfg['curv_ahead']) / self.ds).astype(int)
