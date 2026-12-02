@@ -114,7 +114,14 @@ def gen_one(TH, tg, rng, ref, seed):
         if loop is None:
             continue
         dense = TH._fillet(TH._corners(np.array(loop, float) * pitch), rng.uniform(0.8, 1.3), 0.05)
-        center, length = resample_closed(TH._warp(dense, rng, amp=(0.10, 0.30)), tg.DENSE_DS)
+        dense = TH._warp(dense, rng, amp=(0.10, 0.30))
+        if ref['c90_per100'] < 2.0:
+            # flowing style (qualifier 12/02: no 90-degree corners, hairpins and S-bends only): smooth the maze loop
+            # along its length so corner pairs merge into hairpins / S-bends instead of square 90-degree turns
+            from scipy.ndimage import gaussian_filter1d
+            sig = rng.uniform(0.4, 1.0) / 0.05
+            dense = np.column_stack([gaussian_filter1d(dense[:, k], sig, mode='wrap') for k in (0, 1)])
+        center, length = resample_closed(dense, tg.DENSE_DS)
         if lo <= length <= hi:
             return center, pitch
     return None, None
