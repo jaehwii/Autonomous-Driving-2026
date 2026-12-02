@@ -41,8 +41,8 @@ agent_node:
     speed_ramp_every: 15.0
     speed_ramp_max: 8.0
     # 12/02 straight / curve caps: straights 6.0, curves 4.5 (then 5.0, 5.5 if clean)
-    zone_cap_straight: 6.0
-    zone_cap_curve: 4.5
+    zone_cap_straight: 6.5
+    zone_cap_curve: 5.0
     zone_curv: 0.35
     zone_brake: 2.0      # [m/s^2] braking assumed for the look-ahead (12/02 logs: about -2 on large speed drops)
     zone_margin: 1.5
