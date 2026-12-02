@@ -2,7 +2,11 @@
   # general parameters shared by all vesc-related nodes
   ros__parameters:
     # erpm (electrical rpm) = speed_to_erpm_gain * speed (meters / second) + speed_to_erpm_offset
-    speed_to_erpm_gain: 3100.0   # 11/24 test 1 (run_1124_1429, tape + scan matching): true speed = 1.35 x odom at 4180 -> 4180/1.35
+    # 12/03: 3100 -> 2975. New motor (12/02): scan-matching speed / wheel speed (tools/limits_from_log.py, odom scale k)
+    # 1.042 / 1.039 / 1.045 / 1.043 on run_1202_2042 / 2016 / 2156 / 1957 -> 3100 / 1.042. Commands and /odom are now the
+    # true speed (before: the car drove ~4 % faster than commanded and /odom read ~4 % low).
+    # (11/24 test 1, run_1124_1429, tape + scan matching: true speed = 1.35 x odom at 4180 -> 4180/1.35 = 3100)
+    speed_to_erpm_gain: 2975.0
     speed_to_erpm_offset: 0.0
 
     # servo value (0 to 1) =  steering_angle_to_servo_gain * steering angle (radians) + steering_angle_to_servo_offset
