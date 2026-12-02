@@ -1,0 +1,32 @@
+# PPO simulator override for the 12/02 car (CAR_RESULTS_1202.md): sim_override_car1125.yaml with the acceleration, braking
+# and grip measured on the qualifying course on 12/02 (new motor, new speed PID). For the LiDAR-only fine-tune (PPO 42 plan).
+# Not modelled yet: the car's speed loop follows the command ~3x slower than the sim (gain 3-4 1/s vs ~10) and turns wider
+# at speed (full lock 0.95 m at 2 m/s) - the wide a_max range below stands in for the slow speed loop.
+sim2real:
+  steer_delay: [0.08, 0.20]   # [s] 11/24 car: command -> yaw best at 0.125-0.15 s; this pure delay + servo gives 0.125 s at 0.10
+  steer_delay_nominal: 0.12   #     (was [0.05, 0.20], 0.10)
+  # full lock per side [rad]: 11/24 tape 0.50 on both sides (hardware stops); down to 0.45 for the measuring error
+  # (11/23 read 0.41, likely with the right side short of its stop). Worst case = the low end.
+  steer_left_max: [0.45, 0.50]
+  steer_left_max_nominal: 0.50
+  steer_right_max: [0.45, 0.50]
+  steer_right_max_nominal: 0.50
+  # real wheel angle / commanded angle in the mid range (full lock stays 0.41 rad, see utils/env.py step).
+  # 11/24: symmetric. The 11/23 left 0.75-0.8 estimate came from one driving log (old calibration, tire slip
+  # mixed in) while the circle test showed both sides alike; robust to a mild nonlinearity either side.
+  steer_scale_left: [0.80, 1.15]   # 11/24: mid-range response left/right vs sim ~1.05 / ~0.88 after the per-side gains below
+  steer_scale_left_nominal: 1.05    # 11/24: left / right residual after the per-side command gains
+  steer_scale_right: [0.80, 1.15]
+  steer_scale_right_nominal: 0.90
+  speed_delay: [0.0, 0.05]    # [s] speed command -> wheel speed (real ~0.03 s)
+  speed_delay_nominal: 0.03
+  a_max: [3.5, 5.2]           # [m/s^2] acceleration limit (12/02 car 5.0-5.1; low end for the slow speed loop / low battery)
+  a_max_nominal: 4.6
+  a_brake: [3.0, 4.3]         # [m/s^2] braking limit (12/02 car 3.9-4.25 without a VESC fault, ~2 on big command drops)
+  a_brake_nominal: 3.8
+  mu_scale: [1.0, 1.25]       # x dynamic.yaml mu 0.65 = 0.65-0.81 (12/02: 7.8-7.9 m/s^2 lateral, two speed ramps agree)
+  noise_scale: [0.5, 2.0]     # per-episode multiplier on the lidar noise above
+  generated_tracks: true      # random width / open-side pockets / both directions (utils/track_gen.py)
+  laps_steps: true            # max_episode_steps = enough for `laps` at 1.6 m/s
+
+# env configs

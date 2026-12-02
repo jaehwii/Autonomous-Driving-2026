@@ -170,6 +170,11 @@ def get_args():
     p.add_argument('--real_tracks', nargs='*', default=[],
                    help='real-course tracks (tools/map_to_track.py .npz, both directions): reported at every evaluation '
                         '(caps 8 and 4 from the start line), not part of the save gates. MAP_TOOL.md')
+    p.add_argument('--real_eval_tracks', nargs='*', default=None,
+                   help='evaluate these real courses instead of all --real_tracks (12/02: train on Qualify1202 + its 40 '
+                        'variants, evaluate only the source course both ways)')
+    p.add_argument('--real_eval_caps', nargs='+', type=float, default=[8.0, 4.0],
+                   help='speed caps of that real-course evaluation (from the start line)')
     p.add_argument('--real_train_share', type=float, default=0.0,
                    help='share of training episodes on --real_tracks (0 = evaluation only). For a course the car must '
                         'race (the competition course once mapped); the practice course stays evaluation only')
@@ -843,8 +848,9 @@ def main():
                 cprint(f'[localization lost @ update {update}] LiDAR only: short courses {lost_s*100:.1f}%, '
                        f'eval tracks at cap 5 {lost_e*100:.1f}%', color='cyan')
             if args.real_tracks:
-                rs, rl, rres = IL.evaluate(eval_args, policy(), [os.path.abspath(t) for t in args.real_tracks], 'eval',
-                                           settings=((8.0, 'center'), (4.0, 'center')))
+                real_eval = args.real_eval_tracks if args.real_eval_tracks else args.real_tracks
+                rs, rl, rres = IL.evaluate(eval_args, policy(), [os.path.abspath(t) for t in real_eval], 'eval',
+                                           settings=tuple((c, 'center') for c in args.real_eval_caps))
                 row.update(real_success=rs, real_lap=rl, real_res=rres)
                 cprint(f'[real course @ update {update}] 2-lap success {rs*100:.0f}% ({sum(r[1] for r in rres)}/{len(rres)}), '
                        f'uncapped 2-lap time {rl:.1f} s', color='cyan')

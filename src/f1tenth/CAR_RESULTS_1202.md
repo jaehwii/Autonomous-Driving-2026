@@ -74,10 +74,37 @@
 
 ### 7-2. 위치를 잃었을 때 대체 모델 (시뮬레이터, Qualify1202, 상한 2.5 / 3 / 4, 양방향)
 IL 11, IL 8, PPO 5, 1270, 12100, 12190(현재), 12272 → **42번 중 완주 0번** (대부분 2–12 s 안에 충돌).
-LiDAR 전용 모델은 이 좁은 코스를 못 달림 → 이 코스에서는 **위치를 잃으면 잠깐 멈추고 다시 찾기**(`lost_stop`)가 더 안전.
-대체 모델이 필요하면 예선 코스·변형으로 학습해야 함.
+LiDAR 전용 모델은 이 좁은 코스(통로 0.84–1.6 m)를 못 달림. 기존 모델은 넓은 트랙 위주로 학습됨.
+멈추고 다시 찾기(`lost_stop`)는 시간 손해가 너무 크다는 결정(사용자) → **LiDAR PPO를 예선 코스로 추가 학습** (8절).
 
 ### 7-3. VESC 고장과 배터리
 - 바퀴마다 상한(2156): 상한 5.5까지 고장 0, 6.5에서 2번. 직선 6.5 / 커브 5.0(2146): 5.0–5.5 m/s에서 7번.
 - 저녁 동안 배터리 16.4 → 15.0 V. 배터리가 닳을수록 더 낮은 속도에서 고장 → 전압 여유 부족 가설. 배터리 교체 후 재확인.
 - VESC가 온도(FET, 모터)를 0으로 보냄 → 모터 온도는 기록에 없음. 직접 확인 필요.
+
+## 8. 다음 학습: 예선 코스용 LiDAR PPO (PPO 42 계획)
+목표: 위치를 잃었을 때와 출발 전에 쓰는 대체 모델이 **Qualify1202를 상한 4–5에서 혼자 완주**. 지금은 0/42.
+
+준비한 것 (12/02 밤):
+- 예선 코스 변형 40개 × 양방향: `installation/maps_real/Qualify1202_variants/` (`tools/real_variants.py --min_half 0.40`;
+  원본 최소 폭이 0.84 m라 기본값 0.45로는 하나도 안 만들어짐). 벽 5–15 cm 이동, 폭 ±5 cm. 개요 `variants.png`.
+- 12/02 실차 보정: `configs/task/sim_override_car1202.yaml` (가속 3.5–5.2, 제동 3.0–4.3, 그립 mu 0.65–0.81).
+  아직 시뮬레이터에 없는 것: 속도 제어 반응이 실차가 약 3배 느림, 속도별 언더스티어 → 가속 범위를 넓게 잡아 일부 대신함.
+- `train_ppo_s2r.py --real_eval_tracks / --real_eval_caps`: 변형으로 학습하고 평가는 원본 코스 양방향만, 상한을 지정.
+
+학습 PC에서 (PPO 12 u190 = 12190에서 시작; 체크포인트는 학습 PC에만 있음):
+```bash
+cd src/f1tenth
+python -u train_ppo_s2r.py --il imitation/11 --algo_idx 42 --force_start \
+  --init ppo_s2r/12/checkpoint/model_8360000.pt --sim_override configs/task/sim_override_car1202.yaml \
+  --real_tracks installation/maps_real/Qualify1202_variants/*.npz \
+  --real_eval_tracks installation/maps_real/Qualify1202.npz installation/maps_real/Qualify1202_rev.npz \
+  --real_eval_caps 8 5 4 3 --real_train_share 0.5 --short_share 0.2 \
+  --cost_critic 1 --critic_warmup 8 --crash_target il --crash_target_succ 0.91 \
+  --straight_steer_cost 5 --straight_v_ref 4 --bay_cost 2 --bc_steer_weight 15 \
+  --track_focus 10 --focus_by_group 1 --full_eval 1 --lr 3e-5
+```
+- 원본 코스는 학습에 안 넣고 평가만 → 변형에서 배운 것이 원본에서 통하는지 확인.
+- 판단: `[real course @ update N]` 줄. 상한 4–5에서 원본 완주가 나오는 체크포인트를 `ppo_s2r/42xx`로 내보내고
+  `tools/check_track.py Qualify1202.npz --models ppo_s2r/42xx --caps 5 4 3`로 확인 → `agent_preview_p39.yaml`의 `fallback_algo_idx`.
+- 일반 트랙 완주율이 크게 떨어지면(예선 코스에만 맞춰짐) `--real_train_share`를 0.3으로.
