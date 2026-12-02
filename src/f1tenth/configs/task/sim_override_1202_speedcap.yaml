@@ -1,0 +1,35 @@
+# More open-space rehearsal; known practice already completes consistently.
+# Sampling and localization noise only; observation/action definitions stay fixed.
+training_mix:
+  hall: 0.40
+  short: 0.30
+  regular: 0.15
+  open: 0.10
+  real: 0.05
+track_preview:
+  noise:
+    xy_std: 0.05
+    yaw_std_deg: 1.0
+    corr_time: 0.5
+    jitter_xy: 0.01
+    jump_prob: 0.0005
+    jump_std: 0.3
+    jump_time: 1.0
+    lost_episode_prob: 0.25
+    lost_rate: 0.05
+    lost_len: [0.5, 4.0]
+    lost_full_prob: 0.03
+# (12/02) fast variant for a grippy floor: friction x nominal 0.75 = 0.75-0.975 instead of 0.60-0.975.
+# PPO 37 on narrow courses gave up 4-7 % lap time at mu 0.75-0.90 to survive mu 0.60 (start model 16/20 there).
+# Use only if the 12/02 car measurement shows cornering grip of about 0.75 g or more.
+sim2real:
+  mu_scale:
+  - 1.0
+  - 1.3
+# (12/02 evening) every training episode at the race cap (8 m/s): the policy finds its own top speed. Before: 75 % of
+# episodes were capped at a random 2-8 m/s (mean 5), so 6-8 m/s was rarely practised. (range unused at 1.0)
+speed_limit:
+  range:
+  - 4.0
+  - 8.0
+  uncapped_prob: 1.0

@@ -5,7 +5,7 @@ from typing import Any, Dict, Tuple
 import warnings
 import gymnasium as gym
 import numpy as np
-from .dynamic_models import pid_steer, pid_accl
+from .dynamic_models import pid_steer, pid_accl, SPEED_P_GAIN
 
 
 class LongitudinalActionEnum(Enum):
@@ -64,6 +64,7 @@ class SpeedAction(LongitudinalAction):
             params["a_max"],
             params["v_max"],
             params["v_min"],
+            float(params.get("speed_gain", SPEED_P_GAIN)),
         )
 
         return accl

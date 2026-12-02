@@ -1,0 +1,59 @@
+# More open-space rehearsal; known practice already completes consistently.
+# Sampling and localization noise only; observation/action definitions stay fixed.
+training_mix:
+  hall: 0.40
+  short: 0.30
+  regular: 0.15
+  open: 0.10
+  real: 0.05
+track_preview:
+  noise:
+    xy_std: 0.05
+    yaw_std_deg: 1.0
+    corr_time: 0.5
+    jitter_xy: 0.01
+    jump_prob: 0.0005
+    jump_std: 0.3
+    jump_time: 1.0
+    lost_episode_prob: 0.25
+    lost_rate: 0.05
+    lost_len: [0.5, 4.0]
+    lost_full_prob: 0.03
+# (12/02 night) simulator matched to the 12/02 car on the qualifying course (CAR_RESULTS_1202.md, logs run_1202_2016/2042/2156)
+# checked with p39 (39w60) on Qualify1202 fwd/rev, caps 4 / 5.5, 2 seeds: each part alone reproduces the car (cap 4 clean,
+# cap 5.5 crashes at the left S hairpin); all together with mu 0.80: cap 4 2/4, 5.5 0/4 (the model was not trained on it).
+#   speed loop: car accel and decel ~3.2-4.5 x (command - speed) for leads up to 1 m/s (sim had 10) -> speed_gain
+#   straight-line accel ~3-4 m/s^2 (motor current flat at ~30 A; 5.0 was a p98 peak) -> a_max
+#   braking: ~2.5-2.9 m/s^2 for drops up to 1 m/s, only 1.2-2.2 for bigger drops (motor current ~0: the car coasts) -> a_brake
+#   true / commanded wheel speed 1.04-1.05 (VESC erpm gain) -> speed_cmd_scale (odom reading = true / scale, utils/env.py)
+#   lateral 7.8-7.9 m/s^2 = mu ~0.80 -> nominal mu 0.75 x 1.0-1.15
+#   understeer (front tire stiffness x0.55-0.85) NOT used: with it p39 crashed at cap 4 where the car drove 396 m clean
+#   speed command slew limit 6 / 10 m/s per s (same as agent_preview_p39.yaml): battery-checker alarms / VESC fault 4
+# every training episode at the race cap (8 m/s): the policy finds its own top speed.
+sim2real:
+  speed_gain:
+  - 3.0
+  - 4.5
+  speed_gain_nominal: 3.7
+  speed_cmd_scale:
+  - 1.02
+  - 1.07
+  speed_cmd_scale_nominal: 1.045
+  a_max:
+  - 3.5
+  - 4.6
+  a_max_nominal: 4.0
+  a_brake:
+  - 2.5
+  - 3.9
+  a_brake_nominal: 3.0
+  mu_scale:
+  - 1.0
+  - 1.15
+  speed_slew_up: 6.0
+  speed_slew_down: 10.0
+speed_limit:
+  range:
+  - 4.0
+  - 8.0
+  uncapped_prob: 1.0

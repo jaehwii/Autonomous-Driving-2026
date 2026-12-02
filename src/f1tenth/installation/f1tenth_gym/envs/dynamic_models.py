@@ -425,7 +425,7 @@ def pid_steer(steer, current_steer, max_sv):
 
 
 @njit(cache=True)
-def pid_accl(speed, current_speed, max_a, max_v, min_v):
+def pid_accl(speed, current_speed, max_a, max_v, min_v, gain=SPEED_P_GAIN):
     """
     Basic controller for speed/steer -> accl./steer vel.
 
@@ -442,12 +442,13 @@ def pid_accl(speed, current_speed, max_a, max_v, min_v):
     # currently forward (or standing still)
     if current_speed >= 0.0:
         if vel_diff > 0:
-            # accelerate: fast speed loop, saturated by a_max (VESC speed PID + current limit)
-            kp = SPEED_P_GAIN
+            # accelerate: speed loop, saturated by a_max (VESC speed PID + current limit). gain: params['speed_gain']
+            # (12/02 car: acceleration ~ 3-4 x (command - speed), CAR_RESULTS_1202; default 10 = the older sim)
+            kp = gain
             accl = kp * vel_diff
         else:
             # braking
-            kp = SPEED_P_GAIN
+            kp = gain
             accl = kp * vel_diff
     # currently backwards
     else:

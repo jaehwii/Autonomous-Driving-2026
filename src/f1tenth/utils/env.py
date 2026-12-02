@@ -21,7 +21,7 @@ import gymnasium as gym
 from gymnasium import spaces
 
 from utils.observation import get_obs_config, make_observation, add_obs_noise, ActionHistory, \
-    get_kick_config, apply_start_kick
+    get_kick_config, apply_start_kick, apply_speed_slew, get_slew_config
 
 EPS = 1e-8
 MAX_TRACK_CACHE = 4       # tracks kept per process (~6 MB each, reloading one takes ~0.07 s); was 24 (+0.15 GB per worker)
@@ -112,6 +112,7 @@ class F1Wrapper(gym.Wrapper):
     # ---------------------------------------------------------------- sim2real
     # sim_mode='worst': which end of each range is the harder one (0 = low end, 1 = high end)
     WORST_END = {'steer_delay': 1, 'speed_delay': 1, 'a_max': 0, 'a_brake': 0, 'mu_scale': 0, 'noise_scale': 1,
+                 'speed_gain': 0, 'csf_scale': 0, 'speed_cmd_scale': 1,
                  'steer_scale_left': 0, 'steer_scale_right': 0, 'steer_left_max': 0, 'steer_right_max': 0}
 
     # training episodes with several gaps at their hard side at once (PPO 5): with HARD_PROB, every sim2real
@@ -152,6 +153,15 @@ class F1Wrapper(gym.Wrapper):
                 self.a_brake = self._rand('a_brake', params['a_max'])
             if self.sim_mode in ('train', 'worst') and 'mu_scale' in self.s2r:
                 params['mu'] = params['mu'] * self._rand('mu_scale', 1.0)
+            # (12/02 car, CAR_RESULTS_1202) without the keys: unchanged.
+            # speed loop: acceleration = speed_gain x (command - speed), capped by a_max/a_brake (car ~3-4, old sim 10)
+            if 'speed_gain' in self.s2r:
+                params['speed_gain'] = self._rand('speed_gain', 10.0)
+            # understeer: front cornering stiffness scale. Full lock at 1.2 / 2.0 m/s: car ~0.6 / ~0.95 m, sim x1.0
+            # 0.69 / 0.73 m, x0.55 ~0.76 / ~0.93 m (dynamic_models.vehicle_dynamics_st)
+            if 'csf_scale' in self.s2r:
+                params['C_Sf'] = params['C_Sf'] * self._rand('csf_scale', 1.0)
+        self.speed_cmd_scale = self._rand('speed_cmd_scale', 1.0) if (self.sim_mode != 'ideal' and 'speed_cmd_scale' in self.s2r) else 1.0
         self.a_acc = float(params['a_max'])
         # the simulator gets its own copy: with a_brake its a_max is switched every step (env.params stays = accel)
         self._env.unwrapped.sim.update_params(dict(params) if self.a_brake is not None else params)
@@ -298,6 +308,7 @@ class F1Wrapper(gym.Wrapper):
         self.yaw_frenet = poses_phi
 
     def reset(self, **kwargs):
+        self._prev_speed_cmd = None
         self._reward_geom_cache = None
         self._reward_line_hint = None
         self.hard = self.sim_mode == 'train' and self.HARD_PROB > 0 and self.noise_rng.random() < self.HARD_PROB
@@ -604,6 +615,9 @@ class F1Wrapper(gym.Wrapper):
         self.last_action = cmd.copy()
 
         speed = min(float(unnormalize_speed(cmd[1], self.min_speed, self.max_speed)), self.speed_cap)
+        # command slew limit (sim2real.speed_slew_up / _down, same function as agent_node.py; off without the keys)
+        speed = apply_speed_slew(speed, getattr(self, '_prev_speed_cmd', None), get_slew_config(self.s2r), self.timestep)
+        self._prev_speed_cmd = speed
         # starting from rest: small commands are raised to the kick speed, like agent_node.py
         speed = apply_start_kick(speed, float(self.vehicle_state()[3]), self.kick_cfg)
         # history = what was actually sent (the command and the capped / kicked speed), exactly like agent_node.py:
@@ -621,6 +635,8 @@ class F1Wrapper(gym.Wrapper):
         if self.steer_delay_steps > 0:
             self.steer_queue.append(steer)
             steer = self.steer_queue.popleft()
+        # the car's wheel speed for a command (VESC erpm gain): 12/02 true / commanded 1.04-1.05
+        speed = speed * getattr(self, 'speed_cmd_scale', 1.0)
         if self.speed_delay_steps > 0:
             self.speed_queue.append(speed)
             speed = self.speed_queue.popleft()
@@ -784,6 +800,9 @@ class F1Wrapper(gym.Wrapper):
         '''
         scan = np.array(obs_dict['scans']).reshape(-1)      # raw lidar value (1080,)
         speed = float(obs_dict['linear_vels_x'][0])         # longitudinal speed [m/s]
+        # the car's odom is wheel speed = what the VESC tracks = the command, so with speed_cmd_scale (true speed
+        # = 1.045 x command, 12/02) the reading is the true speed / that scale, like the car's /odom
+        speed = speed / getattr(self, 'speed_cmd_scale', 1.0)
         if self.obs_noise:
             scan, speed = add_obs_noise(scan, speed, self.noise_rng, self.obs_cfg, self.speed_scale,
                                         lidar_override=self.lidar_override)

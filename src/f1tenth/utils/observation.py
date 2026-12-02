@@ -72,6 +72,31 @@ def apply_start_kick(cmd_speed, measured_speed, kick):
     return cmd_speed
 
 
+def get_slew_config(cfg):
+    """(up, down) [m/s per s] from a dict with speed_slew_up / speed_slew_down (0 or missing = off), else None"""
+    if not cfg:
+        return None
+    up, down = float(cfg.get('speed_slew_up', 0.0) or 0.0), float(cfg.get('speed_slew_down', 0.0) or 0.0)
+    return (up, down) if (up > 0 or down > 0) else None
+
+
+def apply_speed_slew(cmd_speed, prev_cmd, slew, dt):
+    """
+        Same on sim and car (12/02): the speed command moves from the previous command by at most up * dt
+        (rising) / down * dt (falling). A sudden command step makes the VESC jump its motor current to the limit
+        (~30 A): battery-checker alarms on straights with any battery, VESC fault 4 at accel -> brake switches.
+        slew None or no previous command = unchanged; a side with rate 0 is not limited.
+    """
+    if slew is None or prev_cmd is None:
+        return cmd_speed
+    up, down = slew
+    if up > 0 and cmd_speed > prev_cmd + up * dt:
+        return prev_cmd + up * dt
+    if down > 0 and cmd_speed < prev_cmd - down * dt:
+        return prev_cmd - down * dt
+    return cmd_speed
+
+
 def get_obs_config(args):
     '''Lidar + speed + action history + speed limit settings; checks that args.obs_dim matches them.'''
     cfg = {'lidar': get_lidar_config(args), 'speed': get_speed_config(args), 'history': get_history_config(args),
