@@ -7,7 +7,8 @@ import threading
 sim_path = 'src/f1tenth'
 sys.path.append(sim_path)
 from utils.vectorize import RunningMeanStd
-from utils.observation import get_obs_config, make_observation, ActionHistory, get_kick_config, apply_start_kick
+from utils.observation import get_obs_config, make_observation, ActionHistory, get_kick_config, apply_start_kick, \
+    apply_speed_slew, get_slew_config
 
 import rclpy
 import rclpy.duration
@@ -89,6 +90,10 @@ class AgentNode(Node):
     # The 11/25 preview model drives poorly on LiDAR alone (IL 13 r3, whole run without localization: 9 % of the
     # eval tracks at cap 8, 53 % of the short courses). <= 0: keep driving
     self.declare_parameter('lost_stop', 0.3)
+    # (12/02) speed command slew limit [m/s per s], 0 = off: a sudden command step jumps the VESC current to its
+    # limit (battery-checker alarm on straights with any battery, fault 4 at accel -> brake). Same as utils/env.py.
+    self.declare_parameter('speed_slew_up', 0.0)
+    self.declare_parameter('speed_slew_down', 0.0)
     # localization lost longer than lost_switch [s] -> a LiDAR-only model drives instead (fallback_name / _algo_idx, at
     # most fallback_speed_limit) while the localization keeps searching; back to this model once the pose is valid again.
     # Set -> lost_stop is not used. '' = no fallback (lost_stop applies). 11/26: PPO 12 u190 drove 143 m clean at cap 4
@@ -201,6 +206,10 @@ class AgentNode(Node):
                            f'right {self.cmd_gain[1]:.3f}')
     # start kick from the model's config (same as the sim); models without it (up to IL run 8) get none
     self.kick_cfg = get_kick_config(self.args)
+    self.slew_cfg = get_slew_config({k: self.get_parameter(k).value for k in ('speed_slew_up', 'speed_slew_down')})
+    self.prev_speed_cmd, self.prev_cmd_time = None, None
+    if self.slew_cfg is not None:
+      self.get_logger().info(f'[slew] speed command limited to +{self.slew_cfg[0]:.1f} / -{self.slew_cfg[1]:.1f} m/s per s')
     if self.kick_cfg:
       self.get_logger().info(f"[drive] start kick: commands < {self.kick_cfg['speed']} m/s become "
                              f"{self.kick_cfg['speed']} m/s while odom < {self.kick_cfg['below']} m/s")
@@ -405,6 +414,12 @@ class AgentNode(Node):
     # plan B without a fallback: localization lost too long -> brake (speed 0), keep the model's steering
     if self.fb is None and self.carpv is not None and self.lost_stop > 0 and lost_for > self.lost_stop:
       action[1] = 0.0
+    # command slew limit (speed_slew_up / _down; off by default)
+    st_ = scan_msg.header.stamp                   # scan time (ROS stamp on the car, a float in tools/agent_replay.py)
+    now_t = float(st_) if isinstance(st_, (int, float)) else st_.sec + 1e-9 * st_.nanosec
+    dt = min(max(now_t - self.prev_cmd_time, 0.005), 0.1) if self.prev_cmd_time is not None else 0.025
+    action[1] = apply_speed_slew(action[1], self.prev_speed_cmd, self.slew_cfg, dt)
+    self.prev_speed_cmd, self.prev_cmd_time = float(action[1]), now_t
     # starting from rest: the VESC can't start the motor with a small command (same as utils/env.py)
     action[1] = apply_start_kick(action[1], self.odom_speed, self.kick_cfg)
     

@@ -28,6 +28,10 @@ agent_node:
     map_dir: maps/run_1202_1938
     laser_x: 0.13
     loc_stride: 3
+    # 12/02: battery-checker alarms on straights (any battery) and VESC fault 4 at accel -> brake switches come with
+    # sudden speed-command steps (current jumps to ~30 A). Slew limit [m/s per s], 0 = off (same in the simulator).
+    speed_slew_up: 6.0
+    speed_slew_down: 10.0
     lost_stop: 0.3      # [s] (only without a fallback) localization lost longer -> speed 0 until found again
     # 11/26: localization lost > lost_switch -> the LiDAR-only PPO 12 u190 drives (143 m clean at cap 4 on Practice1126)
     # at most fallback_speed_limit, while the localization keeps searching; back to the preview model once valid
