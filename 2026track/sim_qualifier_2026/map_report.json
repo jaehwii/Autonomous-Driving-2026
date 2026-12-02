@@ -1,0 +1,72 @@
+{
+  "source": "Photograph-derived provisional simulation geometry",
+  "source_image_sha256": "ee52320af96839eb7f247862f07089ce7b864d270d9d8d1fc13542546ae4dbc3",
+  "meters_per_rectified_pixel": 0.022,
+  "scale_measured": false,
+  "official_direction_verified": false,
+  "map_resolution_m": 0.04,
+  "footprint_m": [
+    0.6,
+    0.3
+  ],
+  "course_bounds_m": [
+    0.36600940757041683,
+    0.4340025988864301,
+    8.191966669934777,
+    23.592
+  ],
+  "centerline_lengths_m": {
+    "Qualifier2026Photo": 70.69862463807885,
+    "Qualifier2026Photo_rev": 70.69862463807884
+  },
+  "chosen_raceline": "annotated spline",
+  "footprint_audit": {
+    "sampled_poses": 3535,
+    "body_samples_per_pose": 496,
+    "poses_touching_occupied_samples": 0,
+    "minimum_body_grid_clearance_m": 0.12,
+    "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope"
+  },
+  "candidates": [
+    {
+      "line": "annotated spline",
+      "sampled_poses": 3535,
+      "body_samples_per_pose": 496,
+      "poses_touching_occupied_samples": 0,
+      "minimum_body_grid_clearance_m": 0.12,
+      "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope",
+      "planned_lap_s": 17.66941468058915,
+      "max_curvature_per_m": 2.1987400658972454
+    },
+    {
+      "line": "minimum curvature, 0.5 m center allowance",
+      "sampled_poses": 3239,
+      "body_samples_per_pose": 496,
+      "poses_touching_occupied_samples": 0,
+      "minimum_body_grid_clearance_m": 0.08944271909999159,
+      "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope",
+      "planned_lap_s": 15.935646189193365,
+      "max_curvature_per_m": 3.0957663848275265
+    },
+    {
+      "line": "minimum curvature, 0.44 m center allowance",
+      "sampled_poses": 3203,
+      "body_samples_per_pose": 496,
+      "poses_touching_occupied_samples": 0,
+      "minimum_body_grid_clearance_m": 0.12,
+      "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope",
+      "planned_lap_s": 15.85318064633131,
+      "max_curvature_per_m": 3.5282582794812445
+    },
+    {
+      "line": "minimum curvature, 0.38 m center allowance",
+      "sampled_poses": 3167,
+      "body_samples_per_pose": 496,
+      "poses_touching_occupied_samples": 0,
+      "minimum_body_grid_clearance_m": 0.1697056274847714,
+      "note": "Sampled static body, no localization/tracking error or dynamic-slip envelope",
+      "planned_lap_s": 15.777547824496311,
+      "max_curvature_per_m": 3.498533693332799
+    }
+  ]
+}
