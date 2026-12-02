@@ -1,0 +1,399 @@
+{
+  "task_config": null,
+  "name": "ppo_s2r",
+  "algo_idx": 38,
+  "seed": 1,
+  "workers": 20,
+  "bc_threads": 16,
+  "eval_workers": 8,
+  "expert_steps": 1200000.0,
+  "dagger_iters": 20,
+  "patience": 3,
+  "min_rounds": 5,
+  "min_gain": 0.01,
+  "jitter_gain": 0.1,
+  "open_eval": 1,
+  "open_train": 0,
+  "hard_prob": 0.1,
+  "open_level": "big",
+  "open_caps": [
+    8.0,
+    5.0
+  ],
+  "dagger_steps": 600000.0,
+  "dart_std": 0.15,
+  "grad_steps": 15000,
+  "batch": 4096,
+  "lr": 2e-05,
+  "hidden_dim": 512,
+  "eval_tracks": 44,
+  "max_data": 8000000.0,
+  "min_beta": 0.1,
+  "init": null,
+  "resume": false,
+  "replay_file": null,
+  "replay_share": 0.5,
+  "caps_t": 0.5,
+  "caps_s": 0.3,
+  "caps_sigma": 0.05,
+  "short_share": 0.3,
+  "short_eval": 1,
+  "hist_noise": 0.0,
+  "map": null,
+  "max_episode_steps": 1000,
+  "laps": 2,
+  "obs_dim": 132,
+  "action_dim": 2,
+  "show_centerline": false,
+  "lidar": {
+    "num_beams": 88,
+    "zones": [
+      [
+        20,
+        1.25
+      ],
+      [
+        60,
+        2.5
+      ],
+      [
+        100,
+        5.0
+      ],
+      [
+        135,
+        8.75
+      ]
+    ],
+    "max_range": 10.0,
+    "min_valid": 0.05,
+    "pooling": "min",
+    "noise_std": 0.008,
+    "dropout_prob": 0.003,
+    "spike_short_prob": 0.0005,
+    "spike_long_prob": 0.001,
+    "rotation_deg": 1.0
+  },
+  "speed_obs": {
+    "enabled": true,
+    "clip": [
+      0.0,
+      9.0
+    ],
+    "noise_std": 0.06,
+    "scale_range": [
+      0.95,
+      1.05
+    ]
+  },
+  "speed_limit": {
+    "enabled": true,
+    "range": [
+      2.0,
+      8.0
+    ],
+    "uncapped_prob": 0.25,
+    "nominal": 8.0
+  },
+  "action_history": {
+    "length": 12
+  },
+  "track_preview": {
+    "enabled": true,
+    "curv_ahead": [
+      0.5,
+      1.0,
+      2.0,
+      4.0,
+      6.0,
+      8.0,
+      10.0,
+      15.0,
+      20.0,
+      30.0
+    ],
+    "speed_ahead": [
+      0.0,
+      2.0,
+      5.0,
+      10.0,
+      20.0
+    ],
+    "plan": {
+      "grip": 7.3575,
+      "grip_share": 0.8154943934760449,
+      "a_acc": 4.0,
+      "a_brake": 3.7,
+      "v_min": 0.5,
+      "v_max": 8.0
+    },
+    "noise": {
+      "xy_std": 0.05,
+      "yaw_std_deg": 1.0,
+      "corr_time": 0.5,
+      "jitter_xy": 0.01,
+      "jump_prob": 0.0005,
+      "jump_std": 0.3,
+      "jump_time": 1.0,
+      "lost_episode_prob": 0.25,
+      "lost_rate": 0.05,
+      "lost_len": [
+        0.5,
+        4.0
+      ],
+      "lost_full_prob": 0.03
+    }
+  },
+  "sim2real": {
+    "steer_delay": [
+      0.08,
+      0.2
+    ],
+    "steer_delay_nominal": 0.12,
+    "steer_left_max": [
+      0.45,
+      0.5
+    ],
+    "steer_left_max_nominal": 0.5,
+    "steer_right_max": [
+      0.45,
+      0.5
+    ],
+    "steer_right_max_nominal": 0.5,
+    "steer_scale_left": [
+      0.8,
+      1.15
+    ],
+    "steer_scale_left_nominal": 1.05,
+    "steer_scale_right": [
+      0.8,
+      1.15
+    ],
+    "steer_scale_right_nominal": 0.9,
+    "speed_delay": [
+      0.0,
+      0.05
+    ],
+    "speed_delay_nominal": 0.03,
+    "a_max": [
+      3.5,
+      4.5
+    ],
+    "a_max_nominal": 4.0,
+    "a_brake": [
+      3.3,
+      4.3
+    ],
+    "a_brake_nominal": 3.7,
+    "mu_scale": [
+      1.0,
+      1.3
+    ],
+    "noise_scale": [
+      0.5,
+      2.0
+    ],
+    "generated_tracks": true,
+    "laps_steps": true
+  },
+  "timestep": 0.025,
+  "min_speed": 0.5,
+  "start_kick": {
+    "speed": 2.0,
+    "below": 0.3
+  },
+  "max_speed": 8.0,
+  "max_steer": 0.5,
+  "steer_cmd_gain_left": 0.866,
+  "steer_cmd_gain_right": 1.012,
+  "steer_cmd_gain": 1.031,
+  "control_input": [
+    "speed",
+    "steering_angle"
+  ],
+  "observation_config": {
+    "type": "original"
+  },
+  "reset_config": {
+    "type": "cl_random_static"
+  },
+  "num_agents": 1,
+  "ego_idx": 0,
+  "expert_plan": {
+    "grip_share": 0.8154943934760449,
+    "steer_grip_share": 0.8154943934760449,
+    "steer_speed_mode": "hold",
+    "merge_deadband": 0.0,
+    "corner_lad_cap": 0.65,
+    "corner_lad_kappa": 0.5,
+    "invert_steer_response": true
+  },
+  "training_mix": {
+    "hall": 0.4,
+    "short": 0.3,
+    "regular": 0.15,
+    "open": 0.1,
+    "real": 0.05
+  },
+  "training_real_tracks": [
+    "installation_1201/maps_real/Practice1126b.npz",
+    "installation_1201/maps_real/Practice1126b_rev.npz"
+  ],
+  "il_steer_focus": 8.0,
+  "reward_geometry": {
+    "straight_mode": "smoothed_raceline",
+    "straight_ahead": [
+      0.0,
+      0.5,
+      1.0,
+      2.0
+    ],
+    "straight_curvature": 0.08,
+    "corner_steer_rate_scale": 0.35
+  },
+  "integrator": "rk4",
+  "model": "st",
+  "mu": 0.75,
+  "C_Sf": 4.718,
+  "C_Sr": 5.4562,
+  "length_f": 0.19,
+  "length_r": 0.15,
+  "h": 0.074,
+  "m": 3.74,
+  "I": 0.04712,
+  "s_min": -1.0,
+  "s_max": 1.0,
+  "sv_min": -2.65,
+  "sv_max": 2.65,
+  "v_switch": 7.319,
+  "a_max": 9.51,
+  "v_min": -8.0,
+  "v_max": 8.0,
+  "width": 0.3,
+  "length": 0.6,
+  "front_overhang": 0.1,
+  "lidar_pos_offset": 0.17,
+  "norm_obs": true,
+  "norm_reward": false,
+  "activation": "LeakyReLU",
+  "log_std_init": -1.0,
+  "log_std_grad": false,
+  "batch_size": 1000,
+  "max_grad_norm": 1.0,
+  "discount_factor": 1.0,
+  "log_list": {
+    "rollout": [
+      "score",
+      "step",
+      "ep_len"
+    ],
+    "train": [
+      "actor_loss"
+    ]
+  },
+  "device": "cpu",
+  "save_dir": "results/ppo_s2r/38",
+  "il": "imitation/17init",
+  "ckpt_every": 5,
+  "total_steps": 12000000.0,
+  "n_steps": 44000,
+  "minibatch": 2048,
+  "epochs": 8,
+  "lr_end": 1e-05,
+  "critic_lr": 0.0003,
+  "gamma": 0.995,
+  "gae": 0.95,
+  "clip": 0.15,
+  "max_kl": 0.015,
+  "kl_guard": "minibatch_rollback",
+  "log_std_steer": -3.4,
+  "log_std_speed": -2.6,
+  "log_std_decay": 0.5,
+  "critic_warmup": 8,
+  "warmup_ev": 0.6,
+  "max_warmup": 20,
+  "bc_start": 0.5,
+  "bc_end": 0.02,
+  "bc_lost_off": 1,
+  "bc_steer_weight": 15.0,
+  "bc_speed": 0.25,
+  "bc_adapt": 0,
+  "bc_max": 8.0,
+  "ret_norm": 1,
+  "progress_coeff": 10.0,
+  "collision_cost": 5000.0,
+  "steer_rate_cost": 3.0,
+  "straight_steer_cost": 5.0,
+  "straight_curv": 0.08,
+  "straight_back": 1.0,
+  "straight_entry_reset": 1,
+  "straight_heading_cost": 0.5,
+  "straight_offset_cost": 0.0,
+  "straight_v_ref": 4.0,
+  "time_cost": 0.1,
+  "crash_gates": 1,
+  "line_cost": 10.0,
+  "line_margin": 0.2,
+  "line_cost_end": 0.0,
+  "line_cost_decay_updates": 40,
+  "anneal_imitation_with_line": 1,
+  "bay_cost": 2.0,
+  "wall_cost": 5.0,
+  "wall_margin": 0.3,
+  "lat_cost": 0.5,
+  "lat_grip_share": 0.9,
+  "lat_acc_mode": "path_normal",
+  "lap_bonus": 20.0,
+  "lap_bonus_ref_scale": 1.12,
+  "lap_bonus_skip_first": 1,
+  "lap_bonus_signed": 1,
+  "speed_deficit_cost": 0.15,
+  "speed_deficit_share": 0.85,
+  "uncapped_prob": 0.5,
+  "hard_frac": 0.4,
+  "open_train_share": 0.1,
+  "real_tracks": [
+    "installation_1201/maps_real/Practice1126b.npz",
+    "installation_1201/maps_real/Practice1126b_rev.npz",
+    "installation_1201/maps_hall/Course2025_rev_s57_w3025.npz",
+    "installation_1201/maps_hall/Course2025_s57_w3025.npz"
+  ],
+  "real_train_share": 0.05,
+  "lost_eval": 1,
+  "track_focus": 10.0,
+  "focus_by_group": 1,
+  "stuck_time": 3.0,
+  "stuck_dist": 0.5,
+  "backward_dist": 2.0,
+  "eval_every": 10,
+  "family_select": true,
+  "min_il_hall": 0.95,
+  "min_il_short": 0.95,
+  "eval_low_caps": [
+    2.0,
+    2.5,
+    3.0,
+    3.5,
+    4.0
+  ],
+  "worst_eval": 1,
+  "full_eval": 1,
+  "baseline": false,
+  "sim_override": "configs/task/sim_override_1202_highmu.yaml",
+  "min_il_success": 0.98,
+  "min_il_open": 0.95,
+  "force_start": true,
+  "baseline_from": null,
+  "crash_adapt": 0,
+  "crash_target": "il",
+  "crash_target_succ": 0.0,
+  "crash_start": 5000.0,
+  "cost_critic": 1,
+  "retention_file": null,
+  "retention_manifest": null,
+  "retention_weight": 0.0,
+  "retention_share": 0.125,
+  "crash_up": 1.5,
+  "crash_down": 0.8,
+  "crash_max": 10000.0
+}
