@@ -99,6 +99,14 @@ class AgentNode(Node):
     # speed ramp for limit tests (grip): speed_limit = start + step x (driving time // every), up to max. Driving time
     # counts only while this node drives the car (not behind the keyboard hold, odom > 0.3 m/s). start <= 0: off
     self.declare_parameter('speed_ramp_start', 0.0)
+    # straight / curve caps (12/02): with a valid pose, the cap is zone_cap_curve when the race line ahead (the distance
+    # needed to brake from the current speed to the curve cap, + zone_margin) has a curvature above zone_curv
+    # (radius below 1/zone_curv), else zone_cap_straight. zone_cap_curve <= 0: off (speed_limit as set)
+    self.declare_parameter('zone_cap_straight', 0.0)
+    self.declare_parameter('zone_cap_curve', 0.0)
+    self.declare_parameter('zone_curv', 0.35)
+    self.declare_parameter('zone_brake', 3.0)
+    self.declare_parameter('zone_margin', 1.5)
     self.declare_parameter('speed_ramp_step', 0.5)
     self.declare_parameter('speed_ramp_every', 15.0)
     self.declare_parameter('speed_ramp_max', 8.0)
@@ -443,6 +451,33 @@ class AgentNode(Node):
     self.get_logger().info(f'[preview] initial pose from {m.header.frame_id or "?"}: x {self.pose_hint[0]:.2f} '
                            f'y {self.pose_hint[1]:.2f} yaw {np.degrees(self.pose_hint[2]):.0f} deg -> searching near it')
 
+  def zoneCap(self):
+    '''straight / curve speed cap from the race line ahead of the last valid pose (see the zone_* parameters)'''
+    cc = float(self.get_parameter('zone_cap_curve').value)
+    if cc <= 0 or self.carpv is None or not self.carpv.started or self.carpv.hint is None:
+      return
+    tp = self.carpv.tp
+    if getattr(self, 'zone_tp', None) is not tp:            # curvature of this course's race line (once per direction)
+      xy = np.asarray(tp.xy, float)
+      d1 = np.roll(xy, -1, 0) - xy
+      h = np.arctan2(d1[:, 1], d1[:, 0])
+      ds = np.maximum(np.hypot(d1[:, 0], d1[:, 1]), 1e-3)
+      dh = np.roll(h, -1) - h
+      k = np.abs(np.arctan2(np.sin(dh), np.cos(dh))) / ds          # closed loop: wrap-safe heading change per meter
+      self.zone_k = np.convolve(np.r_[k[-2:], k, k[:2]], np.ones(5) / 5, mode='valid')     # smooth over ~5 points
+      self.zone_tp, self.zone_ds = tp, float(np.median(ds))
+    cs = float(self.get_parameter('zone_cap_straight').value) or 8.0
+    v = max(self.odom_speed or 0.0, 0.0)
+    look = max(v * v - cc * cc, 0.0) / (2 * float(self.get_parameter('zone_brake').value)) + float(self.get_parameter('zone_margin').value)
+    n = max(int(look / self.zone_ds), 1)
+    i = int(self.carpv.hint)
+    ahead = self.zone_k[(i + np.arange(n)) % len(self.zone_k)]
+    cap = cc if ahead.max() > float(self.get_parameter('zone_curv').value) else cs
+    if cap != self.speed_limit:
+      self.speed_limit = cap
+      self.get_logger().info(f"[zone] {'CURVE' if cap == cc else 'straight'} cap {cap:.1f} m/s (looking {look:.1f} m ahead)",
+                             throttle_duration_sec=0.0)
+
   def startSearch(self, ranges, angles, odom, hint):
     '''background start search (see trackPreview); sets carpv.started when the pose is found'''
     t0 = time.monotonic()
@@ -490,6 +525,7 @@ class AgentNode(Node):
       self.start_thread.start()
       return None
     t0 = time.monotonic()
+    self.zoneCap()
     cap = self.speed_limit if self.speed_limit > 0 else None
     feat, pose, valid, info = self.carpv.features(ranges, angles, self.odom_pose, cap)
     dt = time.monotonic() - t0

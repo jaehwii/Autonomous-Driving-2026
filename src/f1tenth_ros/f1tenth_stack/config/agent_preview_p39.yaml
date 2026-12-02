@@ -36,7 +36,13 @@ agent_node:
     fallback_speed_limit: 4.0
     lost_switch: 0.3
     # 11/26 limit test: cap 4.0 -> +0.5 every 15 s of driving -> 8.0 (speed_limit above is then ignored; 0 = off)
-    speed_ramp_start: 5.0    # 12/02: ramp 5.0 -> +0.5 every 15 s -> 8.0 (user; 4.0 drove 396 m clean)
+    speed_ramp_start: 0.0    # 12/02: off (zone caps below)
     speed_ramp_step: 0.5
     speed_ramp_every: 15.0
     speed_ramp_max: 8.0
+    # 12/02 straight / curve caps: straights 8.0, curves 4.5 (then 5.0, 5.5 if clean)
+    zone_cap_straight: 8.0
+    zone_cap_curve: 4.5
+    zone_curv: 0.35
+    zone_brake: 2.0      # [m/s^2] braking assumed for the look-ahead (12/02 logs: about -2 on large speed drops)
+    zone_margin: 1.5
