@@ -493,6 +493,11 @@ def main():
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     torch.set_num_threads(min(8, args.workers))
+    il_dir = f'results/{args.il}'
+    il_state = torch.load(f'{il_dir}/checkpoint/model.pt', map_location='cpu', weights_only=False)
+    actor = IL.actor_from_state(il_state['actor'], args)
+    args.lidar_embedding = actor.lidar_encoder is not None
+    args.hidden_dim = actor.hidden2_units          # use the actor's middle width for the critic
     os.makedirs(f'{args.save_dir}/backup', exist_ok=True)
     os.makedirs(f'{args.save_dir}/checkpoint', exist_ok=True)
     for f, name in [(IL.task_config(), 'f1tenth.yaml'), ('configs/task/dynamic.yaml', 'dynamic.yaml')]:
@@ -518,22 +523,19 @@ def main():
     base_w = base_track_weights(args) if args.get('training_mix') or args.open_train_share > 0 or args.real_train_share > 0 or args.short_share > 0 else None
 
     # IL policy (actor + frozen normalizer) and a frozen copy as the BC teacher
-    il_dir = f'results/{args.il}'
     from utils.observation import get_obs_config
     preview_on = bool(get_obs_config(args)['preview']['enabled'])
     if args.bc_lost_off and not preview_on:
         raise SystemExit('--bc_lost_off: the IL model has no track-preview input')
     rms = RunningMeanStd('agent_obs', args.obs_dim)
     rms.load(f'{il_dir}/sim2real', required=True)
-    actor = IL.actor_from_state(torch.load(f'{il_dir}/checkpoint/model.pt')['actor'])
-    args.hidden_dim = actor.hidden1_units          # critic gets the same width
     std0 = np.array([args.log_std_steer, args.log_std_speed], dtype=np.float32)
 
     def set_log_std(frac):
         with torch.no_grad():
             actor.log_std.copy_(torch.as_tensor(np.maximum(std0 - args.log_std_decay * frac, LOG_STD_MIN + 0.1)))
     set_log_std(0.0)
-    teacher = IL.actor_from_state(actor.state_dict())
+    teacher = IL.actor_from_state(actor.state_dict(), args)
     teacher.eval()
 
     # asymmetric critic: [normalized obs, normalized privileged state]

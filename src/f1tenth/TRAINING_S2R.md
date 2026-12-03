@@ -1,5 +1,47 @@
 # sim2real 학습 파이프라인 (IL → PPO)
 
+## 2026-12-03 Actor 구조 비교 후보
+
+공통 관측은 p39의 132차원(LiDAR 88개, 기타 관측 44개)이다. 나중에 비교할 IL 실행의 구조 옵션은 다음과 같다.
+
+| 후보 | LiDAR | Actor 은닉층 | `train_il_s2r.py` 옵션 |
+|---|---|---|---|
+| A. p39 기준 구조 | 88개 직접 입력 | 512 → 512 | `--hidden_dim 512` |
+| B. LiDAR 압축 | 88 → 32 | 512 → 512 | `--lidar_embedding --hidden_dim 512` |
+| C. LiDAR 압축 + 3층 | 88 → 32 | 256 → 512 → 256 | `--lidar_embedding` |
+
+- 구조만 비교할 때는 같은 학습 데이터, IL/PPO 스텝 수, 시드를 사용한다. p39에서 시작하는 실험은 세 후보 모두 같은 체크포인트(`--init ppo_s2r/39w60`)를 사용하고, C의 가중치 근사 이식에 따른 초기 출력 차이도 기록한다.
+- 학습에 쓰지 않은 좁은 코스와 위치 추정 끊김 조건에서 2랩 완주율을 먼저 비교한다. 모든 후보가 완주한 동일 코스·시드에서 랩타임을 비교한다.
+
+## 다른 PC에서 학습 시작
+
+`training/portable-maps-1203` 브랜치에 기본 생성 맵, p39 학습 세트(`installation_1201`), 12/03 MLTS 학습 세트(`installation_1203`)가 들어 있다. 각 세트에는 일반·실내·짧은 코스, 막다른 공간 학습·평가 코스가 있고, 1201·1203에는 실측 코스와 예선·2025 스타일 코스의 학습·평가 분할도 들어 있다. p39 초기화용 정책·정규화 파일과 기존 IL 17init 체크포인트도 포함한다.
+
+```bash
+git clone --branch training/portable-maps-1203 https://github.com/roal22377-sys/Autonomous-Driving-2026.git
+cd Autonomous-Driving-2026
+PYTHON=python3.8 bash tools/setup_train_env.sh
+source ~/venv/f1tenth/bin/activate
+cd src/f1tenth
+
+export F1_TRACK_DIR="$PWD/installation_1201/maps_gen"
+task_cfg=configs/task/f1tenth_preview_1201.yaml
+
+# 예시: 후보 B를 p39에서 시작하고 IL 결과를 PPO에 전달한다.
+python -u train_il_s2r.py --task_config "$task_cfg" --init ppo_s2r/39w60 \
+    --algo_idx 12031 --lidar_embedding --hidden_dim 512 --short_eval 1
+python -u train_ppo_s2r.py --il imitation/12031 --algo_idx 12031 --short_eval 1 --open_eval 1
+```
+
+MLTS 세트로 학습할 때는 위의 `F1_TRACK_DIR`과 `task_cfg`를 아래 값으로 설정한 뒤 IL을 실행한다. 실측 연습 코스도 같은 세트에서 읽도록 바꾼다. PPO는 IL 결과에 저장된 작업 설정을 사용한다.
+
+```bash
+export F1_TRACK_DIR="$PWD/installation_1203/maps_gen"
+task_cfg=$(mktemp /tmp/f1tenth-1203.XXXXXX.yaml)
+sed 's|installation_1201/maps_real/|installation_1203/maps_real/|g' \
+    configs/task/f1tenth_preview_1201.yaml > "$task_cfg"
+```
+
 ## 2026-11-27 진행 상태: 최소시간 경로와 강건성 재설계
 
 최신 상태는 [`planning/training_status_1127.json`](../../planning/training_status_1127.json),

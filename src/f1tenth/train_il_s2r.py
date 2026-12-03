@@ -133,7 +133,10 @@ def get_args(argv=None):
     p.add_argument('--grad_steps', type=int, default=15000, help='gradient steps after each data round')
     p.add_argument('--batch', type=int, default=4096)
     p.add_argument('--lr', type=float, default=1e-3)
-    p.add_argument('--hidden_dim', type=int, default=512, help='actor width (2 hidden layers); run 7 used 256')
+    p.add_argument('--hidden_dim', type=int,
+                   help='use two actor hidden layers of this width (default without LiDAR embedding: 512)')
+    p.add_argument('--lidar_embedding', action='store_true',
+                   help='encode LiDAR to 32 features and use actor hidden widths 256, 512, 256 by default')
     p.add_argument('--eval_tracks', type=int, default=44)
     p.add_argument('--max_data', type=float, default=8e6,      # float16 observations (11/23): 8e6 fits the 15 GB WSL PC
                    help='keep at most this many samples (oldest DAgger rounds dropped, expert round kept)')
@@ -166,18 +169,22 @@ def get_args(argv=None):
     for f in [task_config(), 'configs/task/dynamic.yaml', 'configs/algorithm/imitation.yaml']:
         with open(f) as fh:
             for k, v in EasyDict(YAML().load(fh)).items():
-                if k not in ('lr', 'hidden_dim'):
+                if k not in ('lr', 'hidden_dim', 'lidar_embedding'):
                     args[k] = v
+    if args.hidden_dim is not None and args.hidden_dim <= 0:
+        p.error('--hidden_dim must be positive')
     args.device = torch.device('cpu')
     args.save_dir = f'results/{args.name}/{args.algo_idx}'
     return args
 
 
-def actor_from_state(state_dict):
-    '''actor with the width of a saved state dict (256 for run 7, 512 for run 8+)'''
-    a = get_args([])
-    a.hidden_dim = int(state_dict['fc1.weight'].shape[0])
-    actor = make_actor(a)
+def actor_from_state(state_dict, args=None):
+    '''Recover the actor architecture from its weights and task configuration.'''
+    a = get_args([]) if args is None else EasyDict(args)
+    hidden_layers = ('fc1', 'fc2', 'fc3') if 'fc3.weight' in state_dict else ('fc1', 'fc2')
+    hidden_dims = tuple(state_dict[f'{layer}.weight'].shape[0] for layer in hidden_layers)
+    a.lidar_embedding = 'lidar_encoder.weight' in state_dict
+    actor = make_actor(a, hidden_dims=hidden_dims)
     actor.load_state_dict({k: torch.as_tensor(v) for k, v in state_dict.items()})
     return actor
 
@@ -190,9 +197,18 @@ def portable_policy(policy):
              for k, v in policy[0].items()}, policy[1], policy[2])
 
 
-def make_actor(args):
+def make_actor(args, *, hidden_dims=None):
     from algorithm.common.models import Actor
-    return Actor(args)
+    from utils.lidar import get_lidar_config
+
+    lidar_beams = get_lidar_config(args)['num_beams'] if args.get('lidar_embedding') else None
+    if hidden_dims is None:
+        if lidar_beams is not None and args.hidden_dim is None:
+            hidden_dims = (256, 512, 256)
+        else:
+            width = args.hidden_dim if args.hidden_dim is not None else 512
+            hidden_dims = (width, width)
+    return Actor(args, lidar_beams=lidar_beams, hidden_dims=hidden_dims)
 
 
 # ------------------------------------------------------------------ rollouts (workers)
@@ -258,7 +274,7 @@ def rollout_worker(job):
             env.set_track_weights({b: short_share * n_o / ((1 - short_share) * len(short)) for b in short}, default=1.0)
     actor = None
     if policy is not None:
-        actor = actor_from_state(policy[0])
+        actor = actor_from_state(policy[0], args)
         actor.eval()
         mean, std = policy[1], np.sqrt(policy[2] + 1e-8)
 
@@ -346,7 +362,7 @@ def eval_worker(job):
     env = F1Wrapper(args, MAPS, obs_noise=(mode != 'ideal'), sim_mode=mode, tracks=[path])
     env.fixed_speed_cap = cap
     env.start_mode = start
-    actor = actor_from_state(policy[0])
+    actor = actor_from_state(policy[0], args)
     actor.eval()
     mean, std = policy[1], np.sqrt(policy[2] + 1e-8)
     obs, info = env.reset(options={'track': path})
@@ -625,8 +641,10 @@ def main():
         if not cks:
             raise SystemExit('--resume: no round checkpoint yet (stopped during round 0): start again without --resume')
         # by round number: a string sort puts model_round9 after model_round12
-        ck = torch.load(max(cks, key=lambda p: int(os.path.basename(p)[len('model_round'):-3])))
-        actor.load_state_dict(ck['actor']); rms.mean, rms.var = ck['obs_mean'], ck['obs_var']
+        ck = torch.load(max(cks, key=lambda p: int(os.path.basename(p)[len('model_round'):-3])),
+                        map_location='cpu', weights_only=False)
+        actor = actor_from_state(ck['actor'], args)
+        rms.mean, rms.var = ck['obs_mean'], ck['obs_var']
         if os.path.isfile(f'{args.save_dir}/train_log.pkl'):
             log = pickle.load(open(f'{args.save_dir}/train_log.pkl', 'rb'))
         start_rnd = len(files) - 1
