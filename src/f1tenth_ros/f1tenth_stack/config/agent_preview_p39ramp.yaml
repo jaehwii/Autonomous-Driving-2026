@@ -1,4 +1,4 @@
-# 12/03 CAR_PLAN_1203 step 3: p39 with the per-lap speed ramp 4.0 -> +0.5 per lap -> 5.5 (MODEL=preview_p39ramp).
+# 12/03: p39 + particle filter with the per-lap speed ramp 4.0 -> +0.5 per lap -> 6.0 (MODEL=preview_p39ramp).
 # Same as agent_preview_p39.yaml otherwise.
 # 12/02 car candidate (1st: PPO 39 u60, grippy floor (cornering >= ~7 m/s^2)). MODEL=preview_p39 tools/drive_session.sh
 # Trained 12/01-02 on min-lap-time race lines (tools/mintime_raceline.py): use a course file whose race line came
@@ -54,7 +54,7 @@ agent_node:
     speed_ramp_start: 4.0    # 12/02: +0.5 per lap (speed_ramp_laps 1) -> 8.0, no zone caps
     speed_ramp_step: 0.5
     speed_ramp_every: 15.0
-    speed_ramp_max: 5.5      # 12/03: p39 hit the left S hairpin from cap 5.5 (12/02, twice); 6.5 only to test the localization
+    speed_ramp_max: 6.0      # 12/03 user: 4.0 -> +0.5 per lap -> 6.0 with the particle filter (p39 hit the left S hairpin from 5.5 on 12/02)
     speed_ramp_laps: 1       # step every lap (localized race-line index wraps)
     # 12/02 straight / curve caps: straights 6.0, curves 4.5 (then 5.0, 5.5 if clean)
     zone_cap_straight: 6.5
