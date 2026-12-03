@@ -1,0 +1,10 @@
+
+== run_1203_1642: 1 autonomous segments (stats up to the first wall contact)
+  start  dur   dist  v_mean v_max v_cmd | front_min side_min side_p10 | weave Hz  rms   rate  lock% | end
+    140  86.6s 207.7m  2.40  4.42  2.41 |    0.38     0.19     0.33  |  0.88  0.070  0.65   5.1 | stopped by operator (moving)
+
+== total: 1 segments, 87 s / 208 m driven before any wall contact
+   wall contacts: 0/1 segments, 207.7 m per contact, 86.6 s per contact
+   mean speed 2.40 m/s (commanded 2.41), closest side wall 0.19 m, closest front 0.38 m
+   weave 0.88 Hz (median), steering RMS 0.070 rad, mean |steering rate| 0.65 rad/s, full lock 5.1% of the time
+   endings: stopped by operator (moving) x1
