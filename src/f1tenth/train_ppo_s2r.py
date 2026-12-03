@@ -69,6 +69,7 @@ import train_il_s2r as IL
 from utils.track_gen import variant_map, require_fresh_variants
 from utils.env import F1Wrapper
 from utils.vectorize import RunningMeanStd
+from utils.gpu_rollout import cpu_state, cpu_module
 from utils.color import cprint
 from eval_open_space import TEST_DIR as OPEN_TEST_DIR
 from algorithm.common.models import Critic, LOG_STD_MIN
@@ -93,6 +94,23 @@ def get_args():
     p.add_argument('--eval_workers', type=int, default=8,
                    help='processes for evaluation, started while the rollout workers are alive: '
                         '16 + 8 fits the 15.5 GB WSL training PC (20 + 20 would not)')
+    # (12/03) GPU simulator (utils/gpu_env.py; parity: tools_gpu/parity_test.py). 0 = the CPU worker processes above
+    p.add_argument('--gpu_envs', type=int, default=0,
+                   help='> 0: roll out on this many GPU environments instead of the --workers processes (opt-in). 2048: '
+                        'the RTX 5060 Ti runs ~80-130k env steps/s there (4096 adds ~40%% more), while 2048 x 64 steps '
+                        'keep one update at 131k steps (3x the 44k of --n_steps): enough samples per GPU update, few envs mid-crash')
+    p.add_argument('--gpu_horizon', type=int, default=64,
+                   help='steps per GPU environment per update (--n_steps becomes gpu_envs x this). 64 steps = 1.6 s is ~3.5x the '
+                        'GAE horizon 1 / (1 - gamma x gae) = 18 steps, and the rollout bootstraps from the critic at its end; '
+                        'episodes (2 laps, ~1500 steps) continue across updates as in any vectorized PPO')
+    p.add_argument('--gpu_lidar', choices=('float64', 'float32'), default='float64',
+                   help='lidar precision of the GPU simulator: float64 = bit-exact ranges of the CPU simulator; float32 = '
+                        '~1.6x faster lidar, a few 1-cell (5-8 cm) range differences per 10^4 beams')
+    p.add_argument('--gpu_eval', type=int, default=None,
+                   help='1: all evaluations on the GPU simulator (utils/gpu_eval.py, one batch per evaluation); 0: CPU eval '
+                        'worker processes as before. Default: 1 with --gpu_envs > 0, else 0')
+    p.add_argument('--gpu_bank_cache', default='results/gpu_bank_cache',
+                   help='directory for the GPU track tensors (334 training tracks take ~1-4 min to build); empty = no cache')
     p.add_argument('--resume', action='store_true',
                    help='continue from <save_dir>/checkpoint/resume.pt (same command + --resume)')
     p.add_argument('--ckpt_every', type=int, default=5, help='updates between resume checkpoints')
@@ -295,6 +313,9 @@ def get_args():
                    help='2000 was binding (PPO 5): with gamma 0.995 a crash then costs about as much as 10 %% more speed over '
                         '5 s at ~1 %% risk, which adds up to ~26 %% crashed episodes over 2 laps')
     a = p.parse_args()
+    if a.gpu_envs > 0:
+        a.n_steps = a.gpu_envs * a.gpu_horizon        # one update = every GPU env for gpu_horizon steps
+    a.gpu_eval = (a.gpu_envs > 0) if a.gpu_eval is None else bool(a.gpu_eval)
     if not np.isfinite(a.retention_weight) or a.retention_weight < 0:
         raise ValueError('retention_weight must be finite and nonnegative')
     if a.retention_weight > 0 and (not a.retention_file or not a.retention_manifest or not 0 < a.retention_share < 1):
@@ -576,19 +597,26 @@ def main():
         raise FileNotFoundError(f'no open-space test tracks in {OPEN_TEST_DIR}/{args.open_level}: '
                                 'run `python -u eval_open_space.py --make` first (or --open_eval 0)')
     open_settings = tuple((c, 'center') for c in args.open_caps)
-    open_eval = lambda: IL.evaluate(eval_args, policy(), open_tracks, 'eval', settings=open_settings)
+    open_eval = lambda: evaluate(eval_args, policy(), open_tracks, 'eval', settings=open_settings)
     short_tracks_eval = []
     if args.short_eval:
         from utils.track_short import short_tracks
         short_tracks_eval = short_tracks(holdout=True)
         if not short_tracks_eval:
             raise FileNotFoundError('no held-out short courses: run `python -m utils.track_short --random 8 --seeds 3` first')
-    short_eval = lambda: IL.evaluate(eval_args, policy(), short_tracks_eval, 'eval', settings=IL.SHORT_SETTINGS)
+    short_eval = lambda: evaluate(eval_args, policy(), short_tracks_eval, 'eval', settings=IL.SHORT_SETTINGS)
     hall_tracks_eval = []
     if args.get('training_mix'):
         from utils.training_mix import hall_split
         hall_tracks_eval = hall_split()[1]
-    hall_eval = lambda: IL.evaluate(eval_args, policy(), hall_tracks_eval, 'eval', settings=((8.0, 'center'), (4.0, 'center')))
+    hall_eval = lambda: evaluate(eval_args, policy(), hall_tracks_eval, 'eval', settings=((8.0, 'center'), (4.0, 'center')))
+    evaluate = IL.evaluate                         # CPU eval workers, or the same evaluations as GPU batches (--gpu_eval)
+    if args.gpu_eval:
+        from utils.gpu_eval import GpuEvaluator
+        gpu_evaluator = GpuEvaluator([eval_tracks, open_tracks, short_tracks_eval, hall_tracks_eval,
+                                      [os.path.abspath(t) for t in args.real_tracks]], actor,
+                                     lidar_dtype=getattr(torch, args.gpu_lidar), bank_cache=args.gpu_bank_cache or None)
+        evaluate = gpu_evaluator.evaluate
     il_hall, il_hall_res, il_open_res = float('nan'), [], []
 
     def lost_eval():
@@ -596,11 +624,27 @@ def main():
         from utils.track_short import short_tracks
         os.environ['F1_LOC_LOST'] = '1'          # read by utils/preview.LocalizationNoise in the eval workers
         try:
-            ls, _, ls_res = IL.evaluate(eval_args, policy(), short_tracks(holdout=True), 'eval', settings=IL.SHORT_SETTINGS)
-            le, _, le_res = IL.evaluate(eval_args, policy(), eval_tracks, 'eval', settings=((5.0, 'center'),))
+            ls, _, ls_res = evaluate(eval_args, policy(), short_tracks(holdout=True), 'eval', settings=IL.SHORT_SETTINGS)
+            le, _, le_res = evaluate(eval_args, policy(), eval_tracks, 'eval', settings=((5.0, 'center'),))
         finally:
             os.environ.pop('F1_LOC_LOST', None)
         return dict(lost_short=ls, lost_eval=le, lost_short_res=ls_res, lost_eval_res=le_res)
+
+    def eval_round():
+        '''--gpu_eval: every evaluation a round may run, as ONE GPU batch; the evaluate() calls take their results'''
+        if not args.gpu_eval:
+            return
+        from utils.track_short import short_tracks
+        two = ((8.0, 'center'), (4.0, 'center'))
+        specs = [(eval_tracks, 'eval', eval_settings, False)]
+        specs += [(eval_tracks, 'worst', None, False)] if args.worst_eval else []
+        specs += [(open_tracks, 'eval', open_settings, False)] if args.open_eval else []
+        specs += [(short_tracks_eval, 'eval', IL.SHORT_SETTINGS, False)] if args.short_eval else []
+        specs += [(hall_tracks_eval, 'eval', two, False)] if hall_tracks_eval else []
+        specs += [([os.path.abspath(t) for t in args.real_tracks], 'eval', two, False)] if args.real_tracks else []
+        specs += [(short_tracks(holdout=True), 'eval', IL.SHORT_SETTINGS, True),
+                  (eval_tracks, 'eval', ((5.0, 'center'),), True)] if args.lost_eval else []
+        gpu_evaluator.prefetch(policy(), specs)
 
     resume_path = f'{args.save_dir}/checkpoint/resume.pt'
     state = None
@@ -680,8 +724,9 @@ def main():
             raise SystemExit(f'--baseline_from {args.baseline_from}: its worst-case / open-space baseline is missing')
         cprint(f'[baseline] IL evaluation reused from {args.baseline_from}', color='cyan')
     else:
-        il_succ, il_lap, il_res = IL.evaluate(eval_args, policy(), eval_tracks, 'eval', settings=eval_settings)
-        il_worst = IL.evaluate(eval_args, policy(), eval_tracks, 'worst')[0] if args.worst_eval else float('nan')
+        eval_round()
+        il_succ, il_lap, il_res = evaluate(eval_args, policy(), eval_tracks, 'eval', settings=eval_settings)
+        il_worst = evaluate(eval_args, policy(), eval_tracks, 'worst')[0] if args.worst_eval else float('nan')
         il_open, _, il_open_res = open_eval() if args.open_eval else (float('nan'), float('nan'), [])
         il_short, il_short_res = float('nan'), []
     if args.short_eval and not il_short_res:
@@ -708,7 +753,7 @@ def main():
                 if not il_real_res:
                     raise ValueError('resume has no IL practice-course baseline')
             else:
-                il_real, _, il_real_res = IL.evaluate(eval_args, policy(), [os.path.abspath(t) for t in args.real_tracks],
+                il_real, _, il_real_res = evaluate(eval_args, policy(), [os.path.abspath(t) for t in args.real_tracks],
                                                      'eval', settings=((8.0, 'center'), (4.0, 'center')))
             cprint(f'[IL practice baseline] {il_real*100:.1f}%; known training geometry, completion gate only', bold=True)
     if state is None and args.init:
@@ -750,11 +795,11 @@ def main():
                 best['families']['real'] = dict(success=il_real, res=il_real_res)
         log = [{'update': 0, 'step': 0, 'success': il_succ, 'lap': il_lap, 'worst': il_worst, 'open': il_open, 'res': il_res}]
 
-    N = args.workers
+    N = args.gpu_envs or args.workers
     T = args.n_steps // N
     cfg = env_config(args)
     worker_cfg = [dict(cfg) for _ in range(N)]
-    if args.get('training_mix'):
+    if args.get('training_mix') and not args.gpu_envs:     # the GPU envs split themselves the same way
         from utils.training_mix import step_budgets
         allocation = step_budgets(args.training_mix, N)
         if any(count == 0 for count in allocation.values()):
@@ -763,10 +808,16 @@ def main():
         for c, group in zip(worker_cfg, families):
             c['track_family'] = group
         print(f'[PPO exact step-share workers] {allocation}; each family receives its worker fraction of rollout steps', flush=True)
-    venv = gym.vector.AsyncVectorEnv([functools.partial(make_env, args.seed * 1000 + i, worker_cfg[i]) for i in range(N)],
-                                     context='spawn')
-    obs, info = venv.reset(seed=args.seed)
-    priv = np.stack(list(info['privileged'])).astype(np.float32)
+    if args.gpu_envs > 0:
+        # rollout, optimisation and (with --gpu_eval) evaluation on the GPU; checkpoints / exports stay CPU tensors
+        from utils.gpu_rollout import GpuRollout, to_device
+        venv = GpuRollout(args, cfg)               # set_attr / call('set_track_weights') like the AsyncVectorEnv
+        to_device(venv.device, (actor, critic, ccritic, teacher), (opt_actor, opt_critic, opt_ccritic))
+    else:
+        venv = gym.vector.AsyncVectorEnv([functools.partial(make_env, args.seed * 1000 + i, worker_cfg[i]) for i in range(N)],
+                                         context='spawn')
+        obs, info = venv.reset(seed=args.seed)
+        priv = np.stack(list(info['privileged'])).astype(np.float32)
     ep_ret, ep_len, ep_speed, done_stats = np.zeros(N), np.zeros(N, int), np.zeros(N), []
     disc_ret = np.zeros(N)                         # running discounted return, for the reward scale
     total, update = 0, 0
@@ -775,7 +826,7 @@ def main():
     bc_boost = 1.0
     bc_clock, bc_frozen = 0, False                 # actor updates counted for the bc_w decay (--bc_decay_updates)
     crash_cost = args.crash_start or args.collision_cost   # adapted after evaluations (--crash_adapt)
-    bc_dim = torch.tensor([1.0, args.bc_speed])   # BC weight per action (steering, speed)
+    bc_dim = torch.tensor([1.0, args.bc_speed], device=next(actor.parameters()).device)   # BC weight per action (steering, speed)
     tstat = {}                                     # track basename -> [decayed episodes, decayed failures]
     if state is not None:
         total, update, actor_start, bc_boost = state['total'], state['update'], state['actor_start'], state['bc_boost']
@@ -794,9 +845,9 @@ def main():
         scalar = lambda v: isinstance(v, (int, float, str, bool)) or v is None
         st = dict(args={k: (list(v) if isinstance(v, (list, tuple)) else v) for k, v in args.items()
                         if scalar(v) or (isinstance(v, (list, tuple)) and all(map(scalar, v)))},
-                  actor=actor.state_dict(), critic=critic.state_dict(), teacher=teacher.state_dict(),
-                  opt_actor=opt_actor.state_dict(), opt_critic=opt_critic.state_dict(),
-                  **(dict(ccritic=ccritic.state_dict(), opt_ccritic=opt_ccritic.state_dict()) if ccritic is not None else {}),
+                  actor=cpu_state(actor.state_dict()), critic=cpu_state(critic.state_dict()), teacher=cpu_state(teacher.state_dict()),
+                  opt_actor=cpu_state(opt_actor.state_dict()), opt_critic=cpu_state(opt_critic.state_dict()),
+                  **(dict(ccritic=cpu_state(ccritic.state_dict()), opt_ccritic=cpu_state(opt_ccritic.state_dict())) if ccritic is not None else {}),
                   priv_rms=(priv_rms.mean, priv_rms.var, priv_rms.count), ret_rms=(ret_rms.mean, ret_rms.var, ret_rms.count),
                   il=dict(succ=il_succ, lap=il_lap, res=il_res, worst=il_worst, open=il_open, open_res=il_open_res, short=il_short,
                           hall=il_hall, hall_res=il_hall_res,
@@ -821,98 +872,108 @@ def main():
         imitation_guidance = imitation_multiplier(args.line_cost, line_guidance, args.anneal_imitation_with_line)
         retention_weight = args.retention_weight * imitation_guidance
         t0 = time.time()
-        B = {k: [] for k in ('obs', 'priv', 'act', 'logp', 'rew', 'done', 'fail', 'nobs', 'npriv')}
-        comp = {k: 0.0 for k in REWARD_KEYS}
-        for _ in range(T):
-            with torch.no_grad():
-                dist = actor(torch.as_tensor(rms.normalize(obs), dtype=torch.float32))
-                a = dist.sample()
-                logp = dist.log_prob(a).sum(-1).numpy()
-            a = a.numpy()
-            nobs, rew, term, trunc, info = venv.step(np.clip(a, -1, 1))
-            npriv = np.stack(list(info['privileged'])).astype(np.float32)
-            done = term | trunc
-            # only a crash cuts the value; finishing the laps (success) is bootstrapped like a time limit
-            succ = np.array([bool(info['final_info'][i].get('success', False)) if d else False
-                             for i, d in enumerate(done)])
-            fail = term & ~trunc & ~succ
-            next_o, next_p = nobs.copy(), npriv.copy()
-            for i in range(N):
-                src = info['final_info'][i] if done[i] else {k: info[k][i] for k in REWARD_KEYS if k in info}
-                for k in REWARD_KEYS:
-                    comp[k] += float(src.get(k, 0.0))
-            ep_speed += priv[:, 2]
-            for i in np.where(done)[0]:                       # autoreset: use the real final state
-                next_o[i] = info['final_observation'][i]
-                fi = info['final_info'][i]
-                next_p[i] = fi['privileged']
-                done_stats.append(dict(ret=ep_ret[i] + rew[i], len=ep_len[i] + 1, laps=fi.get('lap_count', 0),
-                                       crash=bool(fail[i]), success=bool(succ[i]), stuck=bool(fi.get('stuck', False)),
-                                       hard=bool(fi.get('hard', False)), open='maps_open_train' in str(fi.get('track_file', '')),
-                                       speed=(ep_speed[i]) / (ep_len[i] + 1)))
-                if fi.get('track_file'):                     # failure-weighted track sampling
-                    v = tstat.setdefault(os.path.basename(fi['track_file']), [0.0, 0.0])
-                    v[0], v[1] = 0.9 * v[0] + 1.0, 0.9 * v[1] + float(not succ[i])
-            disc_ret = disc_ret * args.gamma + (rew + crash_cost * fail if ccritic is not None else rew)
-            ret_rms.update(disc_ret.reshape(-1, 1))
-            disc_ret[done] = 0.0
-            for k, v in (('obs', obs), ('priv', priv), ('act', a), ('logp', logp), ('rew', rew), ('done', done),
-                         ('fail', fail), ('nobs', next_o), ('npriv', next_p)):
-                B[k].append(np.asarray(v))
-            ep_ret = np.where(done, 0.0, ep_ret + rew)
-            ep_len = np.where(done, 0, ep_len + 1)
-            ep_speed = np.where(done, 0.0, ep_speed)
-            obs, priv = nobs, npriv
-            total += N
-        B = {k: np.stack(v) for k, v in B.items()}                 # (T, N, ...)
+        if args.gpu_envs > 0:
+            B, comp = venv.rollout(actor, rms, ret_rms, crash_cost, ccritic is not None, REWARD_KEYS, done_stats, tstat)
+            total += N * T
+        else:
+            B = {k: [] for k in ('obs', 'priv', 'act', 'logp', 'rew', 'done', 'fail', 'nobs', 'npriv')}
+            comp = {k: 0.0 for k in REWARD_KEYS}
+            for _ in range(T):
+                with torch.no_grad():
+                    dist = actor(torch.as_tensor(rms.normalize(obs), dtype=torch.float32))
+                    a = dist.sample()
+                    logp = dist.log_prob(a).sum(-1).numpy()
+                a = a.numpy()
+                nobs, rew, term, trunc, info = venv.step(np.clip(a, -1, 1))
+                npriv = np.stack(list(info['privileged'])).astype(np.float32)
+                done = term | trunc
+                # only a crash cuts the value; finishing the laps (success) is bootstrapped like a time limit
+                succ = np.array([bool(info['final_info'][i].get('success', False)) if d else False
+                                 for i, d in enumerate(done)])
+                fail = term & ~trunc & ~succ
+                next_o, next_p = nobs.copy(), npriv.copy()
+                for i in range(N):
+                    src = info['final_info'][i] if done[i] else {k: info[k][i] for k in REWARD_KEYS if k in info}
+                    for k in REWARD_KEYS:
+                        comp[k] += float(src.get(k, 0.0))
+                ep_speed += priv[:, 2]
+                for i in np.where(done)[0]:                       # autoreset: use the real final state
+                    next_o[i] = info['final_observation'][i]
+                    fi = info['final_info'][i]
+                    next_p[i] = fi['privileged']
+                    done_stats.append(dict(ret=ep_ret[i] + rew[i], len=ep_len[i] + 1, laps=fi.get('lap_count', 0),
+                                           crash=bool(fail[i]), success=bool(succ[i]), stuck=bool(fi.get('stuck', False)),
+                                           hard=bool(fi.get('hard', False)), open='maps_open_train' in str(fi.get('track_file', '')),
+                                           speed=(ep_speed[i]) / (ep_len[i] + 1)))
+                    if fi.get('track_file'):                     # failure-weighted track sampling
+                        v = tstat.setdefault(os.path.basename(fi['track_file']), [0.0, 0.0])
+                        v[0], v[1] = 0.9 * v[0] + 1.0, 0.9 * v[1] + float(not succ[i])
+                disc_ret = disc_ret * args.gamma + (rew + crash_cost * fail if ccritic is not None else rew)
+                ret_rms.update(disc_ret.reshape(-1, 1))
+                disc_ret[done] = 0.0
+                for k, v in (('obs', obs), ('priv', priv), ('act', a), ('logp', logp), ('rew', rew), ('done', done),
+                             ('fail', fail), ('nobs', next_o), ('npriv', next_p)):
+                    B[k].append(np.asarray(v))
+                ep_ret = np.where(done, 0.0, ep_ret + rew)
+                ep_len = np.where(done, 0, ep_len + 1)
+                ep_speed = np.where(done, 0.0, ep_speed)
+                obs, priv = nobs, npriv
+                total += N
+            B = {k: np.stack(v) for k, v in B.items()}                 # (T, N, ...)
         focus = float('nan')
         if (args.track_focus > 0 and tstat) or base_w is not None:
             w, w0, _ = track_weights(tstat, args.track_focus, base=base_w, by_group=args.focus_by_group)
             venv.call('set_track_weights', w, w0)          # used from each env's next episode
             ws = np.sort(np.array([v / (base_w or {}).get(k, 1.0) for k, v in w.items()]))[::-1]
             focus = float(ws[:max(1, len(ws) // 5)].sum() / ws.sum())   # weight share of the hardest 20 % seen
-        priv_rms.update(B['priv'].reshape(-1, P))
+        if not args.gpu_envs:
+            priv_rms.update(B['priv'].reshape(-1, P))   # (GPU: in venv.advantages, before the critic values as here)
         t_roll = time.time() - t0
-        r_scale = float(np.sqrt(ret_rms.var[0] + 1e-8)) if args.ret_norm else 1.0
-        # with the crash critic the reward critic sees the rewards without the collision cost (fail <=> it was paid)
-        rew_n = (B['rew'] + crash_cost * B['fail'] if ccritic is not None else B['rew']) / r_scale
+        if args.gpu_envs > 0:
+            g = venv.advantages(critic, ccritic, rms, priv_rms, ret_rms, crash_cost, preview_on)
+            r_scale, ev, evc, RC, S, BCM, C, A, LP, R, ADV = (g[k] for k in ('r_scale', 'ev', 'evc', 'RC', 'S', 'BCM', 'C', 'A',
+                                                                            'LP', 'R', 'ADV'))
+        else:
+            r_scale = float(np.sqrt(ret_rms.var[0] + 1e-8)) if args.ret_norm else 1.0
+            # with the crash critic the reward critic sees the rewards without the collision cost (fail <=> it was paid)
+            rew_n = (B['rew'] + crash_cost * B['fail'] if ccritic is not None else B['rew']) / r_scale
 
-        # ---- GAE with the asymmetric critic (on normalized rewards)
-        with torch.no_grad():
-            V = value(B['obs'], B['priv']).numpy()
-            V_next = value(B['nobs'], B['npriv']).numpy()
-        adv = np.zeros((T, N), dtype=np.float32)
-        last = np.zeros(N, dtype=np.float32)
-        for t in reversed(range(T)):
-            delta = rew_n[t] + args.gamma * (1.0 - B['fail'][t]) * V_next[t] - V[t]
-            last = delta + args.gamma * args.gae * (1.0 - B['done'][t]) * last
-            adv[t] = last
-        ret = adv + V
-        ev = float(1.0 - np.var(ret - V) / (np.var(ret) + 1e-8))      # before this update: how well it predicts
-        evc, RC = float('nan'), None
-        if ccritic is not None:
+            # ---- GAE with the asymmetric critic (on normalized rewards)
             with torch.no_grad():
-                Vc = value(B['obs'], B['priv'], ccritic).numpy()
-                Vc_next = value(B['nobs'], B['npriv'], ccritic).numpy()
-            advc = np.zeros((T, N), dtype=np.float32)
+                V = value(B['obs'], B['priv']).numpy()
+                V_next = value(B['nobs'], B['npriv']).numpy()
+            adv = np.zeros((T, N), dtype=np.float32)
             last = np.zeros(N, dtype=np.float32)
             for t in reversed(range(T)):
-                delta = B['fail'][t] + args.gamma * (1.0 - B['fail'][t]) * Vc_next[t] - Vc[t]
+                delta = rew_n[t] + args.gamma * (1.0 - B['fail'][t]) * V_next[t] - V[t]
                 last = delta + args.gamma * args.gae * (1.0 - B['done'][t]) * last
-                advc[t] = last
-            retc = advc + Vc
-            evc = float(1.0 - np.var(retc - Vc) / (np.var(retc) + 1e-8))
-            RC = torch.as_tensor(retc.reshape(T * N), dtype=torch.float32)
-            adv = adv - (crash_cost / r_scale) * advc         # same units as a collision cost inside the reward
-        flat = lambda x: torch.as_tensor(x.reshape(T * N, *x.shape[2:]), dtype=torch.float32)
-        S = flat(rms.normalize(B['obs']))
-        # BC mask: 1 = imitate the teacher on this step (--bc_lost_off: not where the preview is invalid; the
-        # valid flag is the last observation entry of a preview policy, utils/observation.make_observation)
-        BCM = (flat(B['obs'][..., -1:])[:, 0] > 0.5).float() if (args.bc_lost_off and preview_on) else None
-        C = flat(np.concatenate([rms.normalize(B['obs']), priv_rms.normalize(B['priv'])], axis=-1))
-        A, LP, R = flat(B['act']), flat(B['logp']), flat(ret)
-        ADV = flat(adv)
-        ADV = (ADV - ADV.mean()) / (ADV.std() + 1e-8)
+                adv[t] = last
+            ret = adv + V
+            ev = float(1.0 - np.var(ret - V) / (np.var(ret) + 1e-8))      # before this update: how well it predicts
+            evc, RC = float('nan'), None
+            if ccritic is not None:
+                with torch.no_grad():
+                    Vc = value(B['obs'], B['priv'], ccritic).numpy()
+                    Vc_next = value(B['nobs'], B['npriv'], ccritic).numpy()
+                advc = np.zeros((T, N), dtype=np.float32)
+                last = np.zeros(N, dtype=np.float32)
+                for t in reversed(range(T)):
+                    delta = B['fail'][t] + args.gamma * (1.0 - B['fail'][t]) * Vc_next[t] - Vc[t]
+                    last = delta + args.gamma * args.gae * (1.0 - B['done'][t]) * last
+                    advc[t] = last
+                retc = advc + Vc
+                evc = float(1.0 - np.var(retc - Vc) / (np.var(retc) + 1e-8))
+                RC = torch.as_tensor(retc.reshape(T * N), dtype=torch.float32)
+                adv = adv - (crash_cost / r_scale) * advc         # same units as a collision cost inside the reward
+            flat = lambda x: torch.as_tensor(x.reshape(T * N, *x.shape[2:]), dtype=torch.float32)
+            S = flat(rms.normalize(B['obs']))
+            # BC mask: 1 = imitate the teacher on this step (--bc_lost_off: not where the preview is invalid; the
+            # valid flag is the last observation entry of a preview policy, utils/observation.make_observation)
+            BCM = (flat(B['obs'][..., -1:])[:, 0] > 0.5).float() if (args.bc_lost_off and preview_on) else None
+            C = flat(np.concatenate([rms.normalize(B['obs']), priv_rms.normalize(B['priv'])], axis=-1))
+            A, LP, R = flat(B['act']), flat(B['logp']), flat(ret)
+            ADV = flat(adv)
+            ADV = (ADV - ADV.mean()) / (ADV.std() + 1e-8)
 
         # ---- schedules
         update += 1
@@ -942,7 +1003,7 @@ def main():
         retention_sum, retention_steps = 0., 0
         guard_rejected, guard_attempted_kl = False, 0.0
         for ep in range(args.epochs):
-            perm = torch.randperm(T * N)
+            perm = torch.randperm(T * N, device=S.device)
             for i in range(0, T * N, args.minibatch):
                 idx = perm[i:i + args.minibatch]
                 closs = ((critic(C[idx]).squeeze(-1) - R[idx]) ** 2).mean()
@@ -1011,7 +1072,7 @@ def main():
         mean = lambda k: float(np.mean([d.get(k, 0.0) for d in recent])) if recent else float('nan')
         steps_b = T * N
         rc = {k: comp[k] / steps_b for k in REWARD_KEYS}
-        std = np.exp(actor.log_std.detach().numpy())
+        std = np.exp(actor.log_std.detach().cpu().numpy())
         row = dict(update=update, step=total, warm=warm, ev=ev, ev_crash=evc, kl=kl, clip_frac=clip_frac, bc_w=bc_w, lr=lr,
                    std_steer=float(std[0]), std_speed=float(std[1]), critic_loss=float(closs.item()), ret_scale=r_scale,
                    ep_return=mean('ret'), ep_laps=mean('laps'), crash_rate=mean('crash'), success_rate=mean('success'),
@@ -1049,13 +1110,15 @@ def main():
               flush=True)
 
         if (update % args.eval_every == 0 or update == n_updates) and not warm:
-            succ, lap, res = IL.evaluate(eval_args, policy(), eval_tracks, 'eval', settings=eval_settings)
+            t_eval = time.time()
+            eval_round()
+            succ, lap, res = evaluate(eval_args, policy(), eval_tracks, 'eval', settings=eval_settings)
             gain, n_common = IL.paired_gain(res, best['res'], uncapped)
             cand = succ > best['succ'] + 1e-9 or (succ >= best['succ'] - 1e-9 and np.isfinite(gain) and gain > 0)
             # Mixed-course selection evaluates all families: a hall gain can qualify a model even when
             # general-course time is unchanged. Legacy runs keep the earlier optional gate scheduling.
             gates = cand or args.full_eval or args.family_select
-            worst, _, worst_res = (IL.evaluate(eval_args, policy(), eval_tracks, 'worst')
+            worst, _, worst_res = (evaluate(eval_args, policy(), eval_tracks, 'worst')
                                    if args.worst_eval and gates else (float('nan'), float('nan'), []))
             worst_ok = (not args.worst_eval) or worst >= il_worst - 1e-9
             op, _, op_res = open_eval() if args.open_eval and gates else (float('nan'), float('nan'), [])
@@ -1084,7 +1147,7 @@ def main():
                 cprint(f'[localization lost @ update {update}] LiDAR only: short courses {lost_s*100:.1f}%, '
                        f'eval tracks at cap 5 {lost_e*100:.1f}%', color='cyan')
             if args.real_tracks:
-                rs, rl, rres = IL.evaluate(eval_args, policy(), [os.path.abspath(t) for t in args.real_tracks], 'eval',
+                rs, rl, rres = evaluate(eval_args, policy(), [os.path.abspath(t) for t in args.real_tracks], 'eval',
                                            settings=((8.0, 'center'), (4.0, 'center')))
                 row.update(real_success=rs, real_lap=rl, real_res=rres)
                 cprint(f'[real course @ update {update}] 2-lap success {rs*100:.0f}% ({sum(r[1] for r in rres)}/{len(rres)}), '
@@ -1150,20 +1213,22 @@ def main():
                            f' = {"fixed" if args.crash_target_succ > 0 else ("best saved" if args.crash_target == "best" else "IL")}'
                            + (' | worst-case / open-space below IL' if gates_bad else '') + ')', color='yellow', bold=True)
             row['collision_cost'] = crash_cost
-            torch.save({'actor': actor.state_dict(), 'critic': critic.state_dict(),
-                        **({'ccritic': ccritic.state_dict()} if ccritic is not None else {})},
+            row['eval_seconds'] = time.time() - t_eval
+            print(f'[eval time @ update {update}] {row["eval_seconds"]:.0f} s ({"GPU" if args.gpu_eval else "CPU workers"})', flush=True)
+            torch.save(cpu_state({'actor': actor.state_dict(), 'critic': critic.state_dict(),
+                                  **({'ccritic': ccritic.state_dict()} if ccritic is not None else {})}),
                        f'{args.save_dir}/checkpoint/model_{total}.pt')
             if better:
                 best = dict(succ=succ, res=res, name=f'update {update}')
                 if args.family_select:
                     best['families'] = families
                 os.makedirs(f'{args.save_dir}/sim2real', exist_ok=True)
-                torch.save(actor, f'{args.save_dir}/sim2real/actor.pt')
+                torch.save(cpu_module(actor), f'{args.save_dir}/sim2real/actor.pt')
                 rms.save(f'{args.save_dir}/sim2real')
                 rms.save(args.save_dir)
                 RunningMeanStd('agent_reward', 1).save(f'{args.save_dir}/sim2real')
-                torch.save({'actor': actor.state_dict(), 'critic': critic.state_dict(),
-                        **({'ccritic': ccritic.state_dict()} if ccritic is not None else {})}, f'{args.save_dir}/checkpoint/model.pt')
+                torch.save(cpu_state({'actor': actor.state_dict(), 'critic': critic.state_dict(),
+                        **({'ccritic': ccritic.state_dict()} if ccritic is not None else {})}), f'{args.save_dir}/checkpoint/model.pt')
         with open(f'{args.save_dir}/train_log.pkl', 'wb') as f:
             pickle.dump(log, f)
         if update % args.ckpt_every == 0 or update == n_updates or 'eval_success' in row:

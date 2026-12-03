@@ -1229,6 +1229,17 @@ class GpuVecEnv:
                 self._put(self.lidar_noise[key], idx, float(lid.get(key, 0.0)) * kk, valid)
             rot = float(lid.get('rotation_deg', 0.0))
             put('rot_beams', torch.round(self._u(k, -rot, rot) / 0.25).long() if rot > 0 else 0)
+            # per-env overrides (evaluation: the CPU episode's own draws, utils/gpu_eval.py)
+            tens = lambda key, dt: torch.as_tensor(np.asarray(options[key]), dtype=dt, device=dev)
+            if 'speed_scale' in options:
+                put('speed_scale', tens('speed_scale', torch.float64))
+            if 'noise_k' in options:
+                kk = tens('noise_k', torch.float64)
+                put('noise_k', kk)
+                for key in ('noise_std', 'dropout_prob', 'spike_short_prob', 'spike_long_prob'):
+                    self._put(self.lidar_noise[key], idx, float(lid.get(key, 0.0)) * kk, valid)
+            if 'rot_beams' in options:
+                put('rot_beams', tens('rot_beams', torch.int64))
         else:
             put('speed_scale', 1.0)
         # track: inverse CDF of the env family's track weights
@@ -1278,6 +1289,8 @@ class GpuVecEnv:
             cap = torch.where(unc, self._full(k, self.max_speed), self._u(k, float(lo), float(hi)))
         else:
             cap = self._full(k, self.sl_cfg.get('nominal', self.max_speed))
+        if 'cap' in options:                       # per-env fixed cap (evaluation settings)
+            cap = torch.as_tensor(np.asarray(options['cap'], np.float64), device=dev)
         cap = torch.clamp(cap, max=self.max_speed)
         put('speed_cap', cap)
         for name in ('steer_q', 'speed_q', 'hist', 'last_action', 'prev_cmd'):
@@ -1317,6 +1330,8 @@ class GpuVecEnv:
         self._count_miss(ok, valid)
         put('s', s); put('ey', ey); put('phi', phi)
         self._reset_loc(idx, valid)
+        if 'loc_off' in options and self.obs_noise and sm != 'ideal' and self.preview_cfg['enabled']:
+            put('loc_off', torch.as_tensor(np.asarray(options['loc_off'], np.float64).reshape(-1, 3), device=dev))
         obs = self._observe(idx, valid, exact)
         priv = self._privileged(idx)
         return obs, priv
@@ -1378,7 +1393,7 @@ class GpuVecEnv:
     def _reset_loc(self, idx, valid):
         k = len(idx)
         put = lambda name, val: self._put(getattr(self, name), idx, val, valid)
-        lost_env = os.environ.get('F1_LOC_LOST') == '1'
+        lost_env = os.environ.get('F1_LOC_LOST') == '1' or bool(getattr(self, 'force_loc_lost', False))
         if not (self.obs_noise and self.sim_mode != 'ideal' and self.preview_cfg['enabled']):
             # F1Wrapper: no LocalizationNoise at all -> the preview is always valid (F1_LOC_LOST acts through it)
             put('lost_ep', False); put('full_lost', False); put('loc_off', 0.0)
