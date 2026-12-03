@@ -203,3 +203,13 @@ elif [ $CIRCLE = 1 ]; then
 else
   echo "[local] opened 6 tabs. When done: $0 --finish  (stop + fetch the log + analysis)"
 fi
+
+# 12/03: models that localize on a map (yaml has `course:`) -> open the localization windows too: the click window
+# (tools/loc_gui.py, set the pose by hand) and the status terminal (--loc). LiDAR-only models have no pose to show.
+if [ $SPEED = 0 ] && [ $CIRCLE = 0 ] && [ "${STRAIGHT:-0}" = 0 ] && \
+   grep -q '^ *course:' "$REPO/src/f1tenth_ros/f1tenth_stack/config/$AGENT_YAML" 2>/dev/null; then
+  PY="$HOME/venv/torch210/bin/python"; [ -x "$PY" ] || PY=python3
+  (sleep 20; cd "$REPO" && MODEL="$MODEL" nohup "$PY" tools/loc_gui.py >/tmp/loc_gui_$USER.log 2>&1) &
+  gnome-terminal --window --title "LOC status" -- bash -c "sleep 20; cd '$REPO'; MODEL='$MODEL' tools/drive_session.sh --loc; exec bash" 2>/dev/null
+  echo "[local] localization windows: click window (tools/loc_gui.py) + status terminal, in ~20 s"
+fi
