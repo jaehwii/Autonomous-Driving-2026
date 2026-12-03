@@ -1,0 +1,17 @@
+# LiDAR-only PPO 4237 (Codex, 12/03; results/ppo_s2r/4237/README.md): no map, no localization. For the "emergency" driver
+# when the localization is lost, tried alone first.   MODEL=lidar4237 tools/drive_session.sh
+# Sim on Qualify1202 from the start line (tools/check_track.py, 3 seeds): forward cap 5 3/3, cap 4 3/3, cap 3 0/3 (!);
+# reverse 1/3, 0/3, 0/3. The car drives the course forward (12/02 runs 100 %). 12190 (old fallback) 0/18.
+agent_node:
+  ros__parameters:
+    name: ppo_s2r
+    algo_idx: 4237
+    scan_topic: scan
+    drive_topic: drive
+    odom_topic: odom
+    speed_limit: 4.0    # [m/s] sim 3/3 at 4 and 5 forward; 3.0 failed in the sim (trained mostly with higher caps)
+    speed_min: 0.0
+    steer_gain_left: 1.0
+    steer_gain_right: 1.0
+    speed_slew_up: 6.0  # same speed-command slew as p39 today (battery alarm / VESC fault 4)
+    speed_slew_down: 10.0
