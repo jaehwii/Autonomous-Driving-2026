@@ -1,0 +1,64 @@
+# 12/03 CAR_PLAN_1203 step 3: p39 with the per-lap speed ramp 4.0 -> +0.5 per lap -> 5.5 (MODEL=preview_p39ramp).
+# Same as agent_preview_p39.yaml otherwise.
+# 12/02 car candidate (1st: PPO 39 u60, grippy floor (cornering >= ~7 m/s^2)). MODEL=preview_p39 tools/drive_session.sh
+# Trained 12/01-02 on min-lap-time race lines (tools/mintime_raceline.py): use a course file whose race line came
+# from that generator (Practice1126bL*.npz, or Qualify1202 after regenerating, CAR_PLAN_1202.md 0-2).
+# speed ramp on: cap 4.0 -> +0.5 every 15 s -> 8.0 (lateral-grip test, CAR_PLAN_1202.md 3). Set speed_ramp_start 0 for normal runs.
+# Plan B, MAIN model (11/26 08:40 decision, 3-seed comparison results/reports/compare_1126_0837_*.md):
+# PPO 21 update 30 (results/ppo_s2r/2130). Short courses + practice course 99.4 % (IL 13 97.5 %), cap-8 2-lap 30.9 s
+# (IL 31.0 s), worst-case 82.6 % (IL 78.0 %), open-space 94.3 % (= IL), long F1 tracks 0.6 % slower than IL.
+#   MODEL=preview tools/drive_session.sh
+# Plan B (src/f1tenth/MAP_TOOL.md section 4): a model with the track-preview input. It localizes on the course map
+# (utils/localizer.py, every scan) and gets the race line / speed plan ahead (utils/preview.py).
+#   MODEL=preview tools/drive_session.sh
+# course / map_dir: the last mapped course, written by tools/map_session.sh --finish / --rebuild (commit + push them,
+# the car reads them from its checkout). Put the car anywhere on the course: the start pose is searched along it at the
+# first scan (agent log: "[preview] localization: start at ..."); facing the other way, <course>_rev.npz is used.
+# If the localization is lost (agent log "[preview] localization lost"), the model drives on LiDAR alone.
+agent_node:
+  ros__parameters:
+    name: ppo_s2r
+    algo_idx: 3960
+    scan_topic: scan
+    drive_topic: drive
+    odom_topic: odom
+    speed_limit: 4.5    # [m/s] 12/02 Qualify1202: 4.0 drove 396 m clean (run_1202_2042) -> 4.5
+    speed_min: 0.0
+    steer_gain_left: 1.0
+    steer_gain_right: 1.0
+    course: src/f1tenth/installation/maps_real/Qualify1202.npz
+    map_dir: maps/run_1202_1938
+    laser_x: 0.13
+    loc_stride: 3
+    # 12/02: battery-checker alarms on straights (any battery) and VESC fault 4 at accel -> brake switches come with
+    # sudden speed-command steps (current jumps to ~30 A). Slew limit [m/s per s], 0 = off (same in the simulator).
+    speed_slew_up: 6.0
+    speed_slew_down: 10.0
+    # 12/03: particle-filter localization (utils/localizer_pf.py, after ForzaETH SynPF). Replay of the 12/02 logs with this
+    # node: run 2156 99 % valid (car live 70 %, old icp offline 88 %), run 2054 93 % (icp 76 %, longest loss 16 s -> 2.7 s).
+    # Back to the old one: loc_method icp
+    loc_method: pf
+    pf_particles: 1000
+    lost_stop: 0.0      # 12/03: off (was 0.3 s -> stop): p39 keeps driving on LiDAR when the localization is lost (see fallback below)
+    # 11/26: localization lost > lost_switch -> the LiDAR-only PPO 12 u190 drives (143 m clean at cap 4 on Practice1126)
+    # at most fallback_speed_limit, while the localization keeps searching; back to the preview model once valid
+    # 12/03: no separate fallback. LiDAR-only models finished 0/42 on Qualify1202 in the sim (CAR_RESULTS_1202 7-2),
+    # while p39 itself drives the same with its preview switched off (sim, car-matched, mu 0.80, Qualify1202 / Practice
+    # caps 3-5: identical completion, lap +-1 %): it was trained with localization dropouts. Lost -> p39 drives with a
+    # zero preview while the localization keeps searching. (was: fallback_name ppo_s2r / fallback_algo_idx 12190)
+    fallback_name: ''
+    fallback_algo_idx: 0
+    fallback_speed_limit: 4.0
+    lost_switch: 0.3
+    # 11/26 limit test: cap 4.0 -> +0.5 every 15 s of driving -> 8.0 (speed_limit above is then ignored; 0 = off)
+    speed_ramp_start: 4.0    # 12/02: +0.5 per lap (speed_ramp_laps 1) -> 8.0, no zone caps
+    speed_ramp_step: 0.5
+    speed_ramp_every: 15.0
+    speed_ramp_max: 5.5      # 12/03: p39 hit the left S hairpin from cap 5.5 (12/02, twice); 6.5 only to test the localization
+    speed_ramp_laps: 1       # step every lap (localized race-line index wraps)
+    # 12/02 straight / curve caps: straights 6.0, curves 4.5 (then 5.0, 5.5 if clean)
+    zone_cap_straight: 6.5
+    zone_cap_curve: 0.0    # off for the per-lap ramp (was 5.0)
+    zone_curv: 0.35
+    zone_brake: 2.0      # [m/s^2] braking assumed for the look-ahead (12/02 logs: about -2 on large speed drops)
+    zone_margin: 1.5
