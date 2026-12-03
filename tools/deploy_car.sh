@@ -44,8 +44,22 @@ if ! { ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_HOST" true || { sleep 2; ssh 
   echo "[error] cannot reach $CAR_HOST (car off / not on Wi-Fi?). GitHub is updated; rerun when the car is up."
   exit 1
 fi
+ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_HOST" "cd $CAR_WS && timeout 60 git pull --ff-only; git log --oneline -1" || true
+# 12/03: the car's git pull hung with no error (no route to GitHub) and the car drove the previous day's code. Check the
+# car's commit; if it is not ours, push straight from this PC over SSH (no GitHub needed) and fast-forward there.
+WANT=$(git rev-parse HEAD)
+HAVE=$(ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_HOST" "cd $CAR_WS && git rev-parse HEAD" 2>/dev/null)
+if [ "$HAVE" != "$WANT" ]; then
+  echo "[car] git pull did not reach $(git log --oneline -1 | cut -c1-60): pushing from this PC over SSH"
+  git push -q "$CAR_HOST:$CAR_WS" "HEAD:refs/heads/deploy_incoming" --force &&
+    ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_HOST" "cd $CAR_WS && git merge -q --ff-only deploy_incoming && git log --oneline -1"
+  HAVE=$(ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_HOST" "cd $CAR_WS && git rev-parse HEAD" 2>/dev/null)
+  if [ "$HAVE" != "$WANT" ]; then
+    echo "[error] the car is still on ${HAVE:0:7}, not ${WANT:0:7}: do NOT drive (old code). Fix the car repo first."
+    exit 1
+  fi
+fi
 ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_HOST" "set -e
-  cd $CAR_WS && timeout 60 git pull --ff-only && git log --oneline -1
   if [ $BUILD = 1 ]; then
     source /opt/ros/foxy/setup.bash
     cd $CAR_WS && colcon build --symlink-install --packages-select f1tenth_stack
@@ -58,4 +72,4 @@ if [ -n "$LAUNCH" ]; then
     ros2 launch f1tenth_stack bringup_launch.py \
       vesc_config:=$CAR_WS/src/f1tenth_ros/f1tenth_stack/config/vesc.yaml $LAUNCH"
 fi
-echo "[done] car updated to $(git log --oneline -1). Restart bringup to apply."
+echo "[done] car on $(git log --oneline -1 | cut -c1-70) (checked). Restart bringup to apply."
