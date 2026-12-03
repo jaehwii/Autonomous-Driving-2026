@@ -145,11 +145,15 @@ def solve(ref, dist, org, res, clearance, lim, smooth, kmax, rounds=8, step=0.1,
     df, L = reference_frame(ref, smooth, band=(dist, org, res, clearance))
     H, W = dist.shape
 
-    def wall(q):
-        ij = np.floor((q - org) / res).astype(int)
+    def wall(q, sub=5):
+        # wall distance of each node's segment to the next node (min over sub points): the check resamples the line,
+        # so a coarse map (8 cm cells on the big tracks) can dip below the clearance between nodes
+        u = np.linspace(0.0, 1.0, sub, endpoint=False)[:, None, None]
+        pts = (q[None] + u * (np.roll(q, -1, 0) - q)[None]).reshape(-1, 2)
+        ij = np.floor((pts - org) / res).astype(int)
         ij[:, 0] = np.clip(ij[:, 0], 0, W - 1)
         ij[:, 1] = np.clip(ij[:, 1], 0, H - 1)
-        return dist[ij[:, 1], ij[:, 0]]
+        return dist[ij[:, 1], ij[:, 0]].reshape(sub, -1).min(0)
     veh = dict(W_total=0.0, v_max=lim['v_max'], v_min=lim['v_min'], tau_ax=0.03, tau_ay=0.03, kappa_max=kmax)
     ggv = ggv_table(lim)
     opts = {'ipopt.max_iter': 3000, 'ipopt.max_cpu_time': 120.0, 'ipopt.print_level': 0, 'print_time': 0}
@@ -201,8 +205,14 @@ def optimize_track(path, clearance, lim, log=print):
     need = float(min(clearance, M.offset_bounds.best_d.min() - res))     # largest wall distance the corridor allows
     out = dict(track=os.path.basename(path), clearance=clearance, clearance_used=need, attempts=[])
     best = None
+    lap_len = float(np.sum(np.linalg.norm(np.roll(ref[:, :2], -1, 0) - ref[:, :2], axis=1)))
+    step = 0.1 if lap_len < 150.0 else 0.25         # mesh [m]: 0.1 on the race-size courses, 0.25 on the 260-550 m ones
+    out['mesh_m'] = step
     for smooth, kmax in ((0.02, KMAX), (0.05, KMAX), (0.02, max(KMAX, KMAX_FALLBACK))):   # (KMAX: --kmax)
-        line, v, sol = solve(ref, dist, org, res, need, lim, smooth, kmax, log=log)
+        # coarse maps (8 cm cells on the big tracks): aim one cell further from the walls than the check needs,
+        # the line between the solver's nodes otherwise ends one cell short of the clearance
+        target = need + res if res > 0.06 else need
+        line, v, sol = solve(ref, dist, org, res, target, lim, smooth, kmax, step=step, log=log)
         att = dict(smooth=smooth, kmax=kmax, status=str(sol['status']) if sol is not None else 'none')
         if line is not None:
             r, p = check(line, dist, org, res, clearance, need, lim)
