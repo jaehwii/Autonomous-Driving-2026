@@ -7,11 +7,13 @@ import math
 LOG_STD_MAX = 2
 LOG_STD_MIN = -4
 EPS = 1e-8
+LIDAR_EMBED_DIM = 32
 
 def initWeights(m, init_bias=0.0):
     if isinstance(m, torch.nn.Linear):
         nn.init.kaiming_normal_(m.weight.data, mode='fan_in', nonlinearity='relu')
-        m.bias.data.normal_(init_bias, 0.01)
+        if m.bias is not None:
+            m.bias.data.normal_(init_bias, 0.01)
 
 ########################## Distribution ###########################
 class TanhTransform(pyd.transforms.Transform):
@@ -69,21 +71,29 @@ class SquashedNormal(pyd.transformed_distribution.TransformedDistribution):
 ############################## Actor ##############################
 
 class Actor(nn.Module):
-    def __init__(self, args):
+    def __init__(self, args, *, lidar_beams=None, hidden_dims=None):
         super(Actor, self).__init__()
 
         self.obs_dim = args.obs_dim
         self.action_dim = args.action_dim
-        self.hidden1_units = args.hidden_dim
-        self.hidden2_units = args.hidden_dim
+        if hidden_dims is None:
+            hidden_dims = (args.hidden_dim, args.hidden_dim)
+        self.hidden1_units, self.hidden2_units = hidden_dims[:2]
         self.log_std_init = args.log_std_init
         self.activation = args.activation
 
         # ======= implement here ======= #
-        self.fc1 = nn.Linear(self.obs_dim, self.hidden1_units)
+        input_dim = self.obs_dim
+        self.lidar_encoder = None
+        if lidar_beams is not None:
+            if not LIDAR_EMBED_DIM <= lidar_beams <= self.obs_dim:
+                raise ValueError(f'Expected {LIDAR_EMBED_DIM} to {self.obs_dim} LiDAR beams, got {lidar_beams}')
+            self.lidar_encoder = nn.Linear(lidar_beams, LIDAR_EMBED_DIM, bias=False)
+            input_dim = LIDAR_EMBED_DIM + self.obs_dim - lidar_beams
+        self.fc1 = nn.Linear(input_dim, self.hidden1_units)
         self.fc2 = nn.Linear(self.hidden1_units, self.hidden2_units)
-
-        self.fc_mean = nn.Linear(self.hidden2_units, self.action_dim)
+        self.fc3 = nn.Linear(self.hidden2_units, hidden_dims[2]) if len(hidden_dims) == 3 else None
+        self.fc_mean = nn.Linear(hidden_dims[-1], self.action_dim)
         # ============================== #
         self.activ = eval(f'torch.nn.{self.activation}()')
         self.output_activ = torch.tanh
@@ -95,9 +105,16 @@ class Actor(nn.Module):
         self.register_parameter(name="my_log_std", param=self.log_std)
 
     def forward(self, x):
+        lidar_encoder = getattr(self, 'lidar_encoder', None)  # older exported actors have no encoder
+        if lidar_encoder is not None:
+            lidar_beams = lidar_encoder.in_features
+            x = torch.cat((lidar_encoder(x[..., :lidar_beams]), x[..., lidar_beams:]), dim=-1)
         # ======= implement here ======= #
         x = self.activ(self.fc1(x))
         x = self.activ(self.fc2(x))
+        fc3 = getattr(self, 'fc3', None)
+        if fc3 is not None:
+            x = self.activ(fc3(x))
         # ============================== #
         mean = self.output_activ(self.fc_mean(x))
 

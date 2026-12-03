@@ -163,18 +163,39 @@ def get_args(argv=None):
     return args
 
 
-def actor_from_state(state_dict):
-    '''actor with the width of a saved state dict (256 for run 7, 512 for run 8+)'''
-    a = get_args([])
-    a.hidden_dim = int(state_dict['fc1.weight'].shape[0])
-    actor = make_actor(a)
-    actor.load_state_dict(state_dict)
+def actor_from_state(state_dict, args=None):
+    '''actor with the architecture of a saved state dict: 2 hidden layers (256 for run 7, 512 for run 8+), or
+    (12/03, Codex) a LiDAR encoder (lidar_encoder: LiDAR bins -> 32) and 3 hidden layers (fc3), e.g. 256-512-256'''
+    from easydict import EasyDict
+    a = get_args([]) if args is None else EasyDict(args)
+    layers = ('fc1', 'fc2', 'fc3') if 'fc3.weight' in state_dict else ('fc1', 'fc2')
+    hidden_dims = tuple(int(state_dict[f'{k}.weight'].shape[0]) for k in layers)
+    a.lidar_embedding = 'lidar_encoder.weight' in state_dict
+    # sizes from the weights themselves, not from the default task config (a tool run without F1_TASK_CONFIG
+    # would otherwise build the actor for another LiDAR / observation layout)
+    lidar_beams = int(state_dict['lidar_encoder.weight'].shape[1]) if a.lidar_embedding else None
+    fc1_in = int(state_dict['fc1.weight'].shape[1])
+    a.obs_dim = fc1_in - int(state_dict['lidar_encoder.weight'].shape[0]) + lidar_beams if a.lidar_embedding else fc1_in
+    a.action_dim = int(state_dict['fc_mean.weight'].shape[0])
+    actor = make_actor(a, hidden_dims=hidden_dims, lidar_beams=lidar_beams)
+    actor.load_state_dict({k: torch.as_tensor(v) for k, v in state_dict.items()})
     return actor
 
 
-def make_actor(args):
+def make_actor(args, *, hidden_dims=None, lidar_beams=None):
+    '''same as the training repo (branch claude/1201-mintime-raceline): lidar_embedding -> LiDAR encoder, default
+    hidden widths 256-512-256; otherwise two layers of hidden_dim'''
     from algorithm.common.models import Actor
-    return Actor(args)
+    from utils.lidar import get_lidar_config
+    if lidar_beams is None and args.get('lidar_embedding'):
+        lidar_beams = get_lidar_config(args)['num_beams']
+    if hidden_dims is None:
+        if lidar_beams is not None and args.get('hidden_dim') is None:
+            hidden_dims = (256, 512, 256)
+        else:
+            width = args.get('hidden_dim') or 512
+            hidden_dims = (width, width)
+    return Actor(args, lidar_beams=lidar_beams, hidden_dims=hidden_dims)
 
 
 # ------------------------------------------------------------------ rollouts (workers)
