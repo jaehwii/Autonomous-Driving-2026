@@ -1088,6 +1088,8 @@ class GpuVecEnv:
         self._graphs = {}
         self._graph_out = {}
         self._eager_calls = {}
+        self._dyn = {k: torch.tensor(float(getattr(self, k)), dtype=torch.float64, device=dev) for k in self.DYNAMIC}
+        self._line_ever = float(self.LINE_COST) > 0
         self._alloc()
         self.obs = None
 
@@ -1628,14 +1630,36 @@ class GpuVecEnv:
 
     # graphs ---------------------------------------------------------
     _GRAPH_ATTRS = ('fixed_speed_cap', 'start_mode', 'HARD_PROB', 'HARD_FRAC')
+    # reward weights train_ppo_s2r changes during a run (crash adapt, line-guidance anneal): device tensors read inside
+    # the recorded graphs and updated in place, so changing them never records a graph again
+    DYNAMIC = ('COLLISION_COST', 'LINE_COST')
 
     def __setattr__(self, name, value):
-        # constants are baked into the recorded CUDA graphs: changing one (set_attr('LINE_COST', ...)) records again
+        if name in self.DYNAMIC:
+            dyn = self.__dict__.get('_dyn')
+            if dyn is not None and name in dyn:
+                dyn[name].fill_(float(value))
+                if name == 'LINE_COST' and float(value) > 0 and not self._line_ever:
+                    object.__setattr__(self, '_line_ever', True)        # the line term enters the graph: record again
+                    if getattr(self, '_graphs', None):
+                        self._drop_graphs()
+            object.__setattr__(self, name, value)
+            return
+        # other constants are baked into the recorded CUDA graphs: changing one records them again
         if (name.isupper() or name in self._GRAPH_ATTRS) and getattr(self, '_graphs', None):
             if not (isinstance(value, (int, float, bool, str)) and getattr(self, name, None) == value):
-                self._graphs.clear()
-                self._eager_calls.clear()
+                self._drop_graphs()
         object.__setattr__(self, name, value)
+
+    def _drop_graphs(self):
+        '''forget every recorded graph, its outputs and its memory pool (the next ones get a fresh pool). Dropping a
+        graph while its outputs stay referenced in a reused pool trips the caching allocator (torch 2.11)'''
+        torch.cuda.synchronize(self.device) if self.device.type == 'cuda' else None
+        self._graphs.clear()
+        self._eager_calls.clear()
+        for k in [k for k in self._graph_out if k[0] != 'reset_in']:
+            del self._graph_out[k]
+        self.__dict__.pop('_pool', None)
 
     def _run(self, kind, K, order=None, valid=None):
         if kind == 'step':
@@ -1804,7 +1828,7 @@ class GpuVecEnv:
         st = self.state
         zero = torch.zeros(N, dtype=torch.float64, device=dev)
         forward = self.PROGRESS_COEFF * self.delta_s
-        collision_cost = torch.where(self.collision, zero + float(self.COLLISION_COST), zero)
+        collision_cost = torch.where(self.collision, zero + self._dyn['COLLISION_COST'], zero)
         smoothed = self.reward_geometry.get('straight_mode') == 'smoothed_raceline'
         need_geom = smoothed and (self.STEER_RATE_COST > 0 or self.STRAIGHT_STEER_COST > 0
                                   or self.STRAIGHT_HEADING_COST > 0 or self.STRAIGHT_OFFSET_COST > 0)
@@ -1869,16 +1893,17 @@ class GpuVecEnv:
             wl, wr = b.w_left[self.tid, i], b.w_right[self.tid, i]
             bay_cost = self.BAY_COST * torch.clamp(self.ey.abs() - torch.where(self.ey > 0, wl, wr) - self.BAY_MARGIN, min=0.0)
         line_cost = deficit_cost = zero
-        if self.LINE_COST > 0 or self.SPEED_DEFICIT_COST > 0:
+        line_on = self.LINE_COST > 0 or self._line_ever      # a weight annealed to 0 stays in the graph (x 0)
+        if line_on or self.SPEED_DEFICIT_COST > 0:
             b = self.bank
             tid = self.tid
             i, _, ok = nearest_point(b.pv_xy, tid, b.pv_n[tid], b.pv_gc[tid], b.pv_gr[tid], st[:, 0], st[:, 1], exact)
             self._count_miss(ok, None)
-            if self.LINE_COST > 0:
+            if line_on:
                 h = b.pv_heading[tid, i]
                 pj = b.pv_xy[tid, i]
                 off = (-torch.sin(h) * (st[:, 0] - pj[:, 0]) + torch.cos(h) * (st[:, 1] - pj[:, 1])).abs()
-                line_cost = torch.where(self.pv_prev, torch.clamp(self.LINE_COST * torch.clamp(off - self.LINE_MARGIN, min=0.0) ** 2,
+                line_cost = torch.where(self.pv_prev, torch.clamp(self._dyn['LINE_COST'] * torch.clamp(off - self.LINE_MARGIN, min=0.0) ** 2,
                                                                   max=self.LINE_CAP), zero)
             if self.SPEED_DEFICIT_COST > 0:
                 plan_grip = float((self.preview_cfg.get('plan') or {}).get('grip', 0.0) or 0.0)
@@ -1902,13 +1927,12 @@ class GpuVecEnv:
     def set_attr(self, name, value):
         if name == 'uncapped_prob':
             self.sl_cfg['uncapped_prob'] = value
-            self._graphs.clear()
-            self._eager_calls.clear()
+            self._drop_graphs()
         else:
             setattr(self, name, value)
 
     def close(self):
-        self._graphs.clear()
+        self._drop_graphs()
         self._graph_out.clear()
 
 

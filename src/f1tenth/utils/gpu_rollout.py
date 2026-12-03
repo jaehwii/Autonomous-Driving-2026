@@ -111,12 +111,14 @@ class GpuRollout:
         self.ep_speed = torch.zeros(N, dtype=torch.float64, device=dev)
         self.disc_ret = torch.zeros(N, dtype=torch.float64, device=dev)
         self.B = None
+        self.episodes_ended = 0
 
     # ---- AsyncVectorEnv-like interface used by train_ppo_s2r
     def set_attr(self, name, value):
         if getattr(self.env, name, None) != value:
             self.env.set_attr(name, value)
-            self.env.warmup()                  # record the reset graphs again now, not mid-rollout
+            if not self.env._graphs:           # a baked-in constant changed (not COLLISION_COST / LINE_COST, which are
+                self.env.warmup()              # updated inside the graphs): record the reset graphs now, not mid-rollout
 
     def call(self, name, *a, **k):
         return getattr(self.env, name)(*a, **k)
@@ -187,7 +189,8 @@ class GpuRollout:
         '''done_stats rows and the decayed per-track [episodes, failures] of tstat, in (step, env) order'''
         B = self.B
         d = B['done'].reshape(-1)
-        if not bool(d.any()):
+        self.episodes_ended = int(d.sum())
+        if not self.episodes_ended:
             return
         sel = lambda k: B[k].reshape(-1)[d].cpu().numpy()
         ret, ln, laps, succ, stuck, hard, track, speed = (sel(k) for k in ('e_ret', 'e_len', 'e_laps', 'e_succ', 'e_stuck',

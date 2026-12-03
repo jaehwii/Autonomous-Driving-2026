@@ -132,7 +132,6 @@ class GpuEvaluator:
 
     def _run(self, policy, groups):
         '''groups: [(tracks, mode, settings, lost)] -> list of IL.evaluate result rows per group, all in one batch'''
-        from utils.gpu_env import GpuVecEnv
         jobs, spans = [], []
         for tracks, mode, settings, lost in groups:
             g = [(p, 7 + i, cap[i % len(cap)] if isinstance(cap, (tuple, list)) else cap, start, mode, lost)
@@ -142,111 +141,161 @@ class GpuEvaluator:
             spans.append((len(jobs), len(jobs) + len(g)))
             jobs += g
         n = len(jobs)
+        if self.actor_device.type == 'cpu':
+            return self._run_cpu_actor(policy, groups, jobs, spans)
+        # one batch per distinct job list, kept for the whole run: every round of a PPO run has the same jobs, so its
+        # environment and recorded graph are reused (a CUDA graph with a registered generator is never freed: recording
+        # one per evaluation leaked ~20 MB per round)
+        sig = tuple(jobs)
+        if not hasattr(self, '_loops'):
+            self._loops = {}
+        L = self._loops.get(sig)
+        dt = torch.float64 if np.result_type(np.float32, np.asarray(policy[1]).dtype, np.asarray(policy[2]).dtype) == np.float64 \
+            else torch.float32
+        if L is None or L['dt'] != dt:
+            L = self._loops[sig] = self._new_loop(policy, n, dt)
+        env, dev = L['env'], self.device
+        L['actor'].load_state_dict({k: torch.as_tensor(np.asarray(v)) if not torch.is_tensor(v) else v.detach()
+                                    for k, v in policy[0].items()})
+        L['mean'].copy_(torch.as_tensor(np.asarray(policy[1]), dtype=dt))
+        L['std'].copy_(torch.sqrt(torch.as_tensor(np.asarray(policy[2]), dtype=dt) + 1e-8))
+        L['gen'].manual_seed(7)          # the same per-step noise stream for every model (as the CPU's seed per run)
+        self._reset_groups(env, groups, jobs, spans, L['obs'])
+        for k in ('alive',):
+            L[k].fill_(True)
+        for k in ('ok', 't_end', 'jit_sum', 'prev_steer', 'n_steer'):
+            L[k].zero_()
+        L['metr'].sums.zero_()
+        L['metr'].ema.zero_()
+        validate = torch.distributions.Distribution._validate_args
+        torch.distributions.Distribution.set_default_validate_args(False)   # Normal's check syncs: not in a graph
+        try:
+            k = 0
+            while True:
+                if L['graph'] is not None:
+                    L['graph'].replay()
+                elif L['warm'] < 2:                          # warm-up steps (real steps) on a side stream
+                    st = torch.cuda.Stream(dev)
+                    st.wait_stream(torch.cuda.current_stream(dev))
+                    with torch.cuda.stream(st):
+                        L['one']()
+                    torch.cuda.current_stream(dev).wait_stream(st)
+                    L['warm'] += 1
+                else:
+                    graph = torch.cuda.CUDAGraph()
+                    graph.register_generator_state(L['gen'])
+                    with torch.cuda.graph(graph):
+                        L['one']()
+                    graph.replay()
+                    L['graph'] = graph
+                k += 1
+                if k % 64 == 0 and not bool(L['alive'].any()):
+                    break
+        finally:
+            torch.distributions.Distribution.set_default_validate_args(validate)
+        okc, tc = L['ok'].cpu().numpy(), L['t_end'].cpu().numpy()
+        jit = (L['jit_sum'] / (L['n_steer'] - 1).clamp(min=1)).cpu().numpy()
+        ms = L['metr'].result()
+        res = [(f'{os.path.basename(p)[:-4]}@{cap:g}/{start}', bool(okc[i]), float(tc[i]), float(jit[i]), ms[i])
+               for i, (p, _, cap, start, _, _) in enumerate(jobs)]
+        return [res[a:b] for a, b in spans]
+
+    def _new_loop(self, policy, n, dt):
+        '''environment, policy copy, buffers and the step function of one batch of jobs (recorded as a graph later)'''
+        from utils.gpu_env import GpuVecEnv
+        dev = self.device
+        env = GpuVecEnv(self.args, self.bank.paths, n, device=dev, sim_mode='eval', obs_noise=self.obs_noise, seed=7,
+                        env_cfg=None, lidar_dtype=self.lidar_dtype, bank=self.bank, auto_reset=False, verbose=False)
+        L = dict(env=env, gen=env.gen, actor=self._actor(policy[0]), dt=dt, graph=None, warm=0,
+                 mean=torch.zeros(len(policy[1]), dtype=dt, device=dev), std=torch.ones(len(policy[2]), dtype=dt, device=dev),
+                 obs=torch.zeros(n, env.obs_dim, dtype=torch.float32, device=dev), alive=torch.ones(n, dtype=torch.bool, device=dev),
+                 ok=torch.zeros(n, dtype=torch.bool, device=dev), t_end=torch.zeros(n, dtype=torch.float64, device=dev),
+                 jit_sum=torch.zeros(n, dtype=torch.float64, device=dev), prev_steer=torch.zeros(n, dtype=torch.float64, device=dev),
+                 n_steer=torch.zeros(n, dtype=torch.float64, device=dev), metr=_PhaseMetrics(env))
+        actor, metr, obs_buf, alive, ok, t_end = L['actor'], L['metr'], L['obs'], L['alive'], L['ok'], L['t_end']
+        jit_sum, prev_steer, n_steer, mean, std = L['jit_sum'], L['prev_steer'], L['n_steer'], L['mean'], L['std']
+
+        def one():
+            '''policy (mean action) + simulator step + phase metrics + episode bookkeeping, all in place'''
+            with torch.no_grad():
+                x = ((obs_buf.to(dt) - mean) / std).float()
+                act = actor(x).loc
+            steer = act[:, 0].double() * env.max_steer
+            jit_sum.add_(torch.where(alive & (n_steer > 0), (steer - prev_steer).abs(), torch.zeros_like(steer)))
+            prev_steer.copy_(torch.where(alive, steer, prev_steer))
+            n_steer.add_(alive.double())
+            env._act.copy_(act)
+            out = env._step_body()
+            obs_buf.copy_(out['obs'])
+            metr.update(alive, act)
+            end = out['term'] | out['trunc']
+            done = end & alive
+            ok.copy_(ok | (done & out['info']['success']))
+            t_end.copy_(torch.where(done, env.time_acc[env.k], t_end))
+            alive.copy_(alive & ~end)
+        L['one'] = one
+        return L
+
+    def _reset_groups(self, env, groups, jobs, spans, obs):
+        '''reset each group with its own sim_mode (eval / worst: the episode draws) and localization (lost or not), the
+        CPU episodes' own start pose / noise draws; the step itself treats eval and worst alike'''
         draws = [cpu_episode_draws(seed, p, start, self.obs_cfg, self.s2r, mode, self.obs_noise)
                  for p, seed, cap, start, mode, lost in jobs]
-        env = GpuVecEnv(self.args, self.bank.paths, n, device=self.device, sim_mode=groups[0][1], obs_noise=self.obs_noise,
-                        seed=7,          # the same per-step noise stream for every model (as the CPU's seed per run)
-                        env_cfg=None, lidar_dtype=self.lidar_dtype, bank=self.bank, auto_reset=False, verbose=False)
-        obs = torch.zeros(n, env.obs_dim, dtype=torch.float32, device=self.device)
-        # reset each group with its own sim_mode (eval / worst: the episode draws) and localization (lost or not);
-        # the step itself treats eval and worst alike
         for (a, b), (_, mode, _, lost) in zip(spans, groups):
-            sub = jobs[a:b]
-            d = draws[a:b]
+            sub, d = jobs[a:b], draws[a:b]
             opts = dict(track=[self.index[os.path.abspath(j[0])] for j in sub], poses=np.array([x['pose'] for x in d]),
                         cap=np.array([j[2] for j in sub], np.float64))
             if self.obs_noise:
                 opts.update(speed_scale=np.array([x['speed_scale'] for x in d]), noise_k=np.array([x['noise_k'] for x in d]),
                             rot_beams=np.array([x['rot_beams'] for x in d]), loc_off=np.stack([x['loc_off'] for x in d]))
             env.sim_mode, env.force_loc_lost = mode, lost
-            idx = torch.arange(a, b, device=self.device)
-            o, _ = env._reset_body(idx, None, opts, exact=True)
+            o, _ = env._reset_body(torch.arange(a, b, device=self.device), None, opts, exact=True)
             obs[a:b] = o
         env.sim_mode, env.force_loc_lost = 'eval', False
+
+    def _run_cpu_actor(self, policy, groups, jobs, spans):
+        '''parity mode: the actor on the CPU one row at a time like eval_worker (no graph; a batched matmul differs ~1e-7)'''
+        from utils.gpu_env import GpuVecEnv
+        n, dev = len(jobs), self.device
+        env = GpuVecEnv(self.args, self.bank.paths, n, device=dev, sim_mode='eval', obs_noise=self.obs_noise, seed=7,
+                        env_cfg=None, lidar_dtype=self.lidar_dtype, bank=self.bank, auto_reset=False, verbose=False)
+        obs = torch.zeros(n, env.obs_dim, dtype=torch.float32, device=dev)
+        self._reset_groups(env, groups, jobs, spans, obs)
         actor = self._actor(policy[0])
         dt = torch.float64 if np.result_type(np.float32, np.asarray(policy[1]).dtype, np.asarray(policy[2]).dtype) == np.float64 \
             else torch.float32
-        mean = torch.as_tensor(np.asarray(policy[1]), dtype=dt, device=self.device)
-        std = torch.sqrt(torch.as_tensor(np.asarray(policy[2]), dtype=dt, device=self.device) + 1e-8)
-        dev = self.device
+        mean = torch.as_tensor(np.asarray(policy[1]), dtype=dt, device=dev)
+        std = torch.sqrt(torch.as_tensor(np.asarray(policy[2]), dtype=dt, device=dev) + 1e-8)
         alive = torch.ones(n, dtype=torch.bool, device=dev)
         ok = torch.zeros(n, dtype=torch.bool, device=dev)
         t_end = torch.zeros(n, dtype=torch.float64, device=dev)
         jit_sum = torch.zeros(n, dtype=torch.float64, device=dev)
         prev_steer = torch.zeros(n, dtype=torch.float64, device=dev)
         n_steer = torch.zeros(n, dtype=torch.float64, device=dev)
-        metr = _PhaseMetrics(env, exact=self.actor_device.type == 'cpu')
+        metr = _PhaseMetrics(env, exact=True)
         k = 0
-        if self.actor_device.type == 'cpu':
-            while True:
-                with torch.no_grad():
-                    x = ((obs.to(dt) - mean) / std).float()
-                    # parity mode: one row at a time like eval_worker (a batched matmul differs by ~1e-7)
-                    xc = x.cpu()
-                    act = torch.cat([actor(xc[i:i + 1]).loc for i in range(n)]).to(dev)
-                steer = act[:, 0].double() * env.max_steer
-                jit_sum += torch.where(alive & (n_steer > 0), (steer - prev_steer).abs(), torch.zeros_like(steer))
-                prev_steer, n_steer = torch.where(alive, steer, prev_steer), n_steer + alive.double()
-                obs, r, term, trunc, info = env.step(act)
-                metr.update(alive, act)
-                done = (term | trunc) & alive
-                ok |= done & info['success']
-                t_end = torch.where(done, env.time_acc[env.k], t_end)
-                alive &= ~(term | trunc)
-                k += 1
-                if k % 32 == 0 and not bool(alive.any()):
-                    break
-        else:
-            # policy + simulator step + metrics + bookkeeping recorded as one CUDA graph, replayed per step
-            obs_buf = obs.clone()
-
-            def one():
-                with torch.no_grad():
-                    x = ((obs_buf.to(dt) - mean) / std).float()
-                    act = actor(x).loc
-                steer = act[:, 0].double() * env.max_steer
-                jit_sum.add_(torch.where(alive & (n_steer > 0), (steer - prev_steer).abs(), torch.zeros_like(steer)))
-                prev_steer.copy_(torch.where(alive, steer, prev_steer))
-                n_steer.add_(alive.double())
-                env._act.copy_(act)
-                out = env._step_body()
-                obs_buf.copy_(out['obs'])
-                metr.update(alive, act)
-                end = out['term'] | out['trunc']
-                done = end & alive
-                ok.copy_(ok | (done & out['info']['success']))
-                t_end.copy_(torch.where(done, env.time_acc[env.k], t_end))
-                alive.copy_(alive & ~end)
-            graph = None
-            validate = torch.distributions.Distribution._validate_args
-            torch.distributions.Distribution.set_default_validate_args(False)   # Normal's check syncs: not in a graph
-            while True:
-                if graph is not None:
-                    graph.replay()
-                elif k < 2:                                  # warm-up steps (real steps) on a side stream
-                    st = torch.cuda.Stream(dev)
-                    st.wait_stream(torch.cuda.current_stream(dev))
-                    with torch.cuda.stream(st):
-                        one()
-                    torch.cuda.current_stream(dev).wait_stream(st)
-                else:
-                    graph = torch.cuda.CUDAGraph()
-                    graph.register_generator_state(env.gen)
-                    with torch.cuda.graph(graph):
-                        one()
-                    graph.replay()
-                k += 1
-                if k % 64 == 0 and not bool(alive.any()):
-                    break
-            del graph
-            torch.distributions.Distribution.set_default_validate_args(validate)
+        while True:
+            with torch.no_grad():
+                xc = ((obs.to(dt) - mean) / std).float().cpu()
+                act = torch.cat([actor(xc[i:i + 1]).loc for i in range(n)]).to(dev)
+            steer = act[:, 0].double() * env.max_steer
+            jit_sum += torch.where(alive & (n_steer > 0), (steer - prev_steer).abs(), torch.zeros_like(steer))
+            prev_steer, n_steer = torch.where(alive, steer, prev_steer), n_steer + alive.double()
+            obs, r, term, trunc, info = env.step(act)
+            metr.update(alive, act)
+            done = (term | trunc) & alive
+            ok |= done & info['success']
+            t_end = torch.where(done, env.time_acc[env.k], t_end)
+            alive &= ~(term | trunc)
+            k += 1
+            if k % 32 == 0 and not bool(alive.any()):
+                break
         okc, tc = ok.cpu().numpy(), t_end.cpu().numpy()
         jit = (jit_sum / (n_steer - 1).clamp(min=1)).cpu().numpy()
         ms = metr.result()
         res = [(f'{os.path.basename(p)[:-4]}@{cap:g}/{start}', bool(okc[i]), float(tc[i]), float(jit[i]), ms[i])
                for i, (p, _, cap, start, _, _) in enumerate(jobs)]
         env.close()
-        del env
         return [res[a:b] for a, b in spans]
 
 

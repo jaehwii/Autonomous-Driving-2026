@@ -872,6 +872,7 @@ def main():
         imitation_guidance = imitation_multiplier(args.line_cost, line_guidance, args.anneal_imitation_with_line)
         retention_weight = args.retention_weight * imitation_guidance
         t0 = time.time()
+        n_done0 = len(done_stats)
         if args.gpu_envs > 0:
             B, comp = venv.rollout(actor, rms, ret_rms, crash_cost, ccritic is not None, REWARD_KEYS, done_stats, tstat)
             total += N * T
@@ -1069,11 +1070,12 @@ def main():
 
         # ---- log
         recent = done_stats[-200:]
+        ended = venv.episodes_ended if args.gpu_envs > 0 else len(done_stats) - n_done0   # episodes finished this update
         mean = lambda k: float(np.mean([d.get(k, 0.0) for d in recent])) if recent else float('nan')
         steps_b = T * N
         rc = {k: comp[k] / steps_b for k in REWARD_KEYS}
         std = np.exp(actor.log_std.detach().cpu().numpy())
-        row = dict(update=update, step=total, warm=warm, ev=ev, ev_crash=evc, kl=kl, clip_frac=clip_frac, bc_w=bc_w, lr=lr,
+        row = dict(update=update, step=total, warm=warm, episodes_ended=ended, episodes_in_rates=len(recent), ev=ev, ev_crash=evc, kl=kl, clip_frac=clip_frac, bc_w=bc_w, lr=lr,
                    std_steer=float(std[0]), std_speed=float(std[1]), critic_loss=float(closs.item()), ret_scale=r_scale,
                    ep_return=mean('ret'), ep_laps=mean('laps'), crash_rate=mean('crash'), success_rate=mean('success'),
                    ep_speed=mean('speed'), stuck_rate=mean('stuck'), track_focus=focus, reward_per_step=rc)
@@ -1094,8 +1096,10 @@ def main():
         log.append(row)
         print(f'[update {update}/{n_updates}] steps {total} | '
               + ('critic warm-up' if warm else f'kl {kl:.4f} clip {clip_frac:.2f} bc_w {bc_w:.3f} lr {lr:.1e}')
+              + (f' guard: {n_mb - int(guard_rejected)}/{n_mb} actor steps kept' + (f', the last rejected at KL {guard_attempted_kl:.4f}'
+                 + ' (actor and Adam restored)' if guard_rejected else '') if args.kl_guard == 'minibatch_rollback' and not warm else '')
               + f' | EV {ev:.2f}' + (f' crash EV {evc:.2f}' if ccritic is not None else '') + f' | std steer {std[0]:.3f} speed {std[1]:.3f} | ret scale {r_scale:.1f}'
-              + f' | episodes: crash {row["crash_rate"]*100:.0f}% success {row["success_rate"]*100:.0f}%'
+              + f' | episodes ({ended} ended this update; rates over the last {len(recent)}): crash {row["crash_rate"]*100:.0f}% success {row["success_rate"]*100:.0f}%'
               + f' stuck {row["stuck_rate"]*100:.0f}% laps {row["ep_laps"]:.2f} speed {row["ep_speed"]:.2f} m/s'
               + (f' | hardest 20% tracks get {focus*100:.0f}% of the weight' if np.isfinite(focus) else '')
               + (f' | hard-conditions episodes {row["hard_share"]*100:.0f}% (crash {row["hard_crash"]*100:.0f}%)' if args.hard_prob > 0 else '')

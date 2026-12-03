@@ -80,6 +80,9 @@ def main():
     ap.add_argument('--rollouts', type=int, default=2)
     ap.add_argument('--cpu', type=int, default=1)
     ap.add_argument('--gpu', type=int, default=1)
+    ap.add_argument('--diag_update', type=int, default=0,
+                    help='1: after the last rollout, replay the first actor epoch of main() on THROWAWAY copies of the actor and '
+                         'its Adam optimizer (nothing kept or saved) and print the KL-guard numbers per minibatch')
     ap.add_argument('--workers', type=int, default=20)
     a = ap.parse_args()
     PPO, args, actor, rms, critic, ccritic = build(['--gpu_envs', str(a.gpu_envs), '--gpu_horizon', str(a.gpu_horizon),
@@ -139,6 +142,9 @@ def main():
                   f'S {tuple(S.shape)} C {tuple(C.shape)} BCM {None if g["BCM"] is None else float(g["BCM"].mean()):.3f} '
                   f'| tracks in tstat {len(tstat)} | peak GPU {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB', flush=True)
             summarize(f'gpu rollout {r + 1}', comp, steps, done_stats, PPO.REWARD_KEYS)
+        if a.diag_update and a.gpu:
+            diag_update(args, actor, g)
+            diag_first_step(args, actor, g)
         venv.close()
         del venv
         torch.cuda.empty_cache()
@@ -148,6 +154,78 @@ def main():
         shutil.rmtree('results/rollout_check/0', ignore_errors=True)
         if os.path.isdir('results/rollout_check') and not os.listdir('results/rollout_check'):
             os.rmdir('results/rollout_check')
+
+
+def diag_update(args, actor, g, n_mb=6):
+    '''the first actor epoch of train_ppo_s2r.main (pg + BC, kl_guard) on copies: what the KL guard sees'''
+    import copy
+    for dev in ('cuda', 'cpu'):
+        for lr in (args.lr, args.lr / 10):
+            act = copy.deepcopy(actor).to(dev)
+            teacher = copy.deepcopy(actor).to(dev)
+            params = [p for n, p in act.named_parameters() if 'log_std' not in n]
+            opt = torch.optim.Adam(params, lr=lr)
+            S, A, LP, ADV = (g[k].to(dev) for k in ('S', 'A', 'LP', 'ADV'))
+            BCM = g['BCM'].to(dev) if g['BCM'] is not None else None
+            bc_dim = torch.tensor([1.0, args.bc_speed], device=dev)
+            with torch.no_grad():
+                old = act(S)
+            perm = torch.randperm(len(S), device=dev)
+            out = []
+            for i in range(n_mb):
+                idx = perm[i * args.minibatch:(i + 1) * args.minibatch]
+                d = act(S[idx])
+                ratio = torch.exp(d.log_prob(A[idx]).sum(-1) - LP[idx])
+                pg = -torch.min(ratio * ADV[idx], torch.clamp(ratio, 1 - args.clip, 1 + args.clip) * ADV[idx]).mean()
+                with torch.no_grad():
+                    t_mean = teacher(S[idx]).loc
+                m = BCM[idx][:, None] if BCM is not None else 1.0
+                w = 1.0 + args.bc_steer_weight * t_mean[:, 0].clamp(-1, 1) ** 2
+                bc = (((d.loc - t_mean) ** 2) * bc_dim * torch.stack([w, torch.ones_like(w)], -1) * m).mean()
+                loss = pg + args.bc_start * bc
+                opt.zero_grad()
+                loss.backward()
+                gn = float(torch.nn.utils.clip_grad_norm_(params, 0.5))
+                opt.step()
+                with torch.no_grad():
+                    nd = act(S)
+                    kl = torch.distributions.kl_divergence(old, nd).sum(-1).mean().item()
+                    dmean = (nd.loc - old.loc).abs().mean(0)
+                out.append(f'mb{i + 1}: ratio0 {float((ratio - 1).abs().max()):.1e} grad {gn:.2f} KL {kl:.4f} '
+                           f'|dmean| steer {float(dmean[0]):.4f} speed {float(dmean[1]):.4f}')
+            std = act.log_std.exp().detach().cpu().numpy()
+            print(f'[diag {dev} lr {lr:.0e}] std {std} max_kl {args.max_kl} | ' + ' | '.join(out), flush=True)
+
+
+def diag_first_step(args, actor, g, trials=12):
+    '''KL (rollout mean) after the FIRST Adam step of an update, for different first minibatches (fresh copies)'''
+    import copy
+    S, A, LP, ADV = g['S'], g['A'], g['LP'], g['ADV']
+    BCM = g['BCM']
+    bc_dim = torch.tensor([1.0, args.bc_speed], device=S.device)
+    kls = []
+    for t in range(trials):
+        act = copy.deepcopy(actor)
+        params = [p for n, p in act.named_parameters() if 'log_std' not in n]
+        opt = torch.optim.Adam(params, lr=args.lr)
+        with torch.no_grad():
+            old = act(S)
+        idx = torch.randperm(len(S), device=S.device)[:args.minibatch]
+        d = act(S[idx])
+        ratio = torch.exp(d.log_prob(A[idx]).sum(-1) - LP[idx])
+        pg = -torch.min(ratio * ADV[idx], torch.clamp(ratio, 1 - args.clip, 1 + args.clip) * ADV[idx]).mean()
+        loss = pg + 0.0 * (((d.loc - old.loc[idx].detach()) ** 2) * bc_dim).mean()     # teacher = actor: BC gradient 0
+        opt.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(params, 0.5)
+        opt.step()
+        with torch.no_grad():
+            kls.append(torch.distributions.kl_divergence(old, act(S)).sum(-1).mean().item())
+    kls = np.array(kls)
+    print(f'[diag first Adam step, lr {args.lr:g}, std {act.log_std.exp().detach().cpu().numpy()}] KL after it: min {kls.min():.4f} '
+          f'median {np.median(kls):.4f} max {kls.max():.4f}; > max_kl {args.max_kl}: {np.mean(kls > args.max_kl)*100:.0f}% of '
+          f'{trials} first minibatches (kl_guard minibatch_rollback rejects it, restores the actor + Adam -> KL 0, no update)',
+          flush=True)
 
 
 def cpu_rollout(PPO, a, actor, rms):
