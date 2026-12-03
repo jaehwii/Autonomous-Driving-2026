@@ -20,6 +20,12 @@
     Everything that the CPU simulator computes in float64 is float64 here (dynamics, projections, lidar in
     `lidar_dtype=torch.float64`); see tools_gpu/parity_test.py for the measured differences.
     The existing CPU environment is not changed or imported at run time except for its defaults / helpers.
+
+    Use in train_ppo_s2r.py (not wired in yet):
+        venv = make_training_env(IL.get_args([]), env_config(args), N, seed=args.seed, bank_cache='results/gpu_bank_cache')
+    replaces gym.vector.AsyncVectorEnv([make_env ...]): same reset / step / info['final_info'] / set_attr / call
+    interface (GymVecAdapter). For the full speed keep the rollout on the GPU instead (GpuVecEnv directly: obs,
+    rewards, dones, info tensors; the per-env Python loops of the rollout over N become tensor ops).
 '''
 import math
 import os
@@ -175,6 +181,7 @@ class TrackBank:
             self.build_ref_grid(**ref_grid)
 
     GROUP = 32
+    VERSION = 1
 
     def _groups(self):
         '''centers / radii of consecutive groups of GROUP preview points and GROUP centerline segments'''
@@ -266,8 +273,7 @@ class TrackBank:
         h.update(json.dumps(preview_cfg, sort_keys=True, default=str).encode())
         h.update(json.dumps({k: np.asarray(v).tolist() if not np.isscalar(v) else v for k, v in (ref_grid or {}).items()},
                             sort_keys=True).encode())
-        with open(__file__, 'rb') as f:          # the bank layout belongs to this file's version
-            h.update(f.read())
+        h.update(str(TrackBank.VERSION).encode())      # raise VERSION when TrackBank's contents change
         return h.hexdigest()[:16]
 
     @classmethod
@@ -308,35 +314,36 @@ class TrackBank:
 
 
 def _ref_grid_numba(k, seg, mu, a_acc, cap, v_min, grip_share):
-    from numba import njit
+    '''utils.raceline.speed_profile + lap_time for every (mu, a_acc, cap) of the grids (numba, parallel over the grid)'''
+    from numba import njit, prange
 
     global _REF_KERNEL
     if '_REF_KERNEL' not in globals():
-        @njit(cache=False)
+        @njit(cache=False, parallel=True)
         def kern(k, seg, mu, a_acc, cap, v_min, grip_share):
             n = len(k)
-            out = np.zeros((len(mu), len(a_acc), len(cap)))
-            v = np.empty(n)
-            for a in range(len(mu)):
+            na, nb, nc = len(mu), len(a_acc), len(cap)
+            out = np.zeros(na * nb * nc)
+            for q in prange(na * nb * nc):
+                a, b, c = q // (nb * nc), (q // nc) % nb, q % nc
                 grip = grip_share * mu[a] * 9.81
-                for b in range(len(a_acc)):
-                    acc = a_acc[b]
-                    brk = min(acc, grip)
-                    for c in range(len(cap)):
-                        for i in range(n):
-                            v[i] = min(max(np.sqrt(grip / (k[i] + 1e-6)), v_min), cap[c])
-                        for _ in range(2):
-                            for i in range(n - 1, -1, -1):
-                                j = (i + 1) % n
-                                v[i] = min(v[i], np.sqrt(v[j] ** 2 + 2.0 * brk * seg[i]))
-                            for i in range(n):
-                                j = (i - 1) % n
-                                v[i] = min(v[i], np.sqrt(v[j] ** 2 + 2.0 * acc * seg[j]))
-                        t = 0.0
-                        for i in range(n):
-                            t += seg[i] / max(max(v[i], v_min), 1e-3)
-                        out[a, b, c] = t
-            return out
+                acc = a_acc[b]
+                brk = min(acc, grip)
+                v = np.empty(n)
+                for i in range(n):
+                    v[i] = min(max(np.sqrt(grip / (k[i] + 1e-6)), v_min), cap[c])
+                for _ in range(2):
+                    for i in range(n - 1, -1, -1):
+                        j = (i + 1) % n
+                        v[i] = min(v[i], np.sqrt(v[j] ** 2 + 2.0 * brk * seg[i]))
+                    for i in range(n):
+                        j = (i - 1) % n
+                        v[i] = min(v[i], np.sqrt(v[j] ** 2 + 2.0 * acc * seg[j]))
+                t = 0.0
+                for i in range(n):
+                    t += seg[i] / max(max(v[i], v_min), 1e-3)
+                out[q] = t
+            return out.reshape(na, nb, nc)
         _REF_KERNEL = kern
     return _REF_KERNEL(k, seg, mu, a_acc, cap, v_min, grip_share)
 
@@ -1013,6 +1020,7 @@ class GpuVecEnv:
         # tracks / families
         if families is not None:
             from utils.training_mix import step_budgets
+            tracks = None
             fams = [f for f in families if (family_shares or {}).get(f, 0) > 0 and families[f]]
             alloc = step_budgets({f: family_shares[f] for f in fams}, N)
             if any(alloc.get(f, 0) == 0 for f in fams):
@@ -1085,20 +1093,21 @@ class GpuVecEnv:
 
     # ---------------------------------------------------------------- setup
     def _ref_axes(self):
+        '''grids of the reference-lap table over the episode draws that change it (grip, acceleration, speed cap)'''
         mu0 = float(self.args.mu)
         if self.sim_mode in ('train', 'worst') and 'mu_scale' in self.s2r:
             lo, hi = self.s2r['mu_scale']
-            mu = np.unique(np.concatenate([np.linspace(mu0 * lo, mu0 * hi, 9), [mu0]]))
+            mu = np.unique(np.concatenate([np.linspace(mu0 * lo, mu0 * hi, 13), [mu0]]))
         else:
             mu = np.array([mu0])
         if 'a_max' in self.s2r:
             lo, hi = self.s2r['a_max']
-            a = np.unique(np.concatenate([np.linspace(lo, hi, 12), [float(self.s2r.get('a_max_nominal', lo))]]))
+            a = np.unique(np.concatenate([np.linspace(lo, hi, 23), [float(self.s2r.get('a_max_nominal', lo))]]))
         else:
             a = np.array([float(self.args.a_max)])
         if self.sl_cfg.get('enabled', False) and self.sim_mode == 'train' and float(self.sl_cfg.get('uncapped_prob', 0.0)) < 1.0:
             lo, hi = self.sl_cfg.get('range', [self.max_speed] * 2)
-            cap = np.unique(np.concatenate([np.linspace(lo, hi, 9), [self.max_speed]]))
+            cap = np.unique(np.concatenate([np.linspace(lo, hi, 33), [self.max_speed]]))
         else:
             cap = np.array([self.max_speed])
         return dict(mu=mu, a_acc=a, cap=cap, v_min=self.min_speed, grip_share=0.6)
@@ -1371,7 +1380,8 @@ class GpuVecEnv:
         put = lambda name, val: self._put(getattr(self, name), idx, val, valid)
         lost_env = os.environ.get('F1_LOC_LOST') == '1'
         if not (self.obs_noise and self.sim_mode != 'ideal' and self.preview_cfg['enabled']):
-            put('lost_ep', False); put('full_lost', lost_env); put('loc_off', 0.0)
+            # F1Wrapper: no LocalizationNoise at all -> the preview is always valid (F1_LOC_LOST acts through it)
+            put('lost_ep', False); put('full_lost', False); put('loc_off', 0.0)
             return
         n = self.preview_cfg['noise']
         train = self.sim_mode == 'train'
@@ -1901,6 +1911,21 @@ def training_families(args):
     shares = dict(args.training_mix)
     fams = {g: [os.path.abspath(p) for p in ps] for g, ps in groups.items() if shares.get(g, 0) > 0}
     return fams, shares, step_weights(groups, shares)
+
+
+def make_training_env(task_args, env_cfg, num_envs, seed=0, device='cuda', lidar_dtype=torch.float32, bank_cache=None,
+                      adapter=True, verbose=True):
+    '''
+        The GPU counterpart of train_ppo_s2r's AsyncVectorEnv of make_env workers: sim_mode train, obs noise on,
+        training_mix families split over the envs like the workers (step_budgets), base track weights set.
+        task_args = IL.get_args([]) of the run (merged task config), env_cfg = train_ppo_s2r.env_config(args).
+    '''
+    fams, shares, base_w = training_families(task_args)
+    env = GpuVecEnv(task_args, None, num_envs, device=device, sim_mode='train', obs_noise=True, seed=seed, families=fams,
+                    family_shares=shares, env_cfg=env_cfg, lidar_dtype=lidar_dtype, bank_cache=bank_cache, verbose=verbose)
+    env.set_track_weights(base_w, 1.0)
+    env.warmup()
+    return GymVecAdapter(env) if adapter else env
 
 
 class GymVecAdapter:

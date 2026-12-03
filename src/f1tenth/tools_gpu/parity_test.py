@@ -259,19 +259,32 @@ def noise_stats_gpu(args, cfg, n_env, steps, device='cuda'):
     return rows, dict(speed_err=np.concatenate(se), valid=np.concatenate(valid))
 
 
-def scan_noise_check(args, n=4000):
-    '''lidar noise model: GPU _observe vs utils.lidar.add_scan_noise + process_scan on the same clean scans'''
+def scan_noise_check(args, cfg, n=4000):
+    '''
+        lidar noise + binning: the GPU env's own observation code (GpuVecEnv._observe, noise scale 1, no mount
+        rotation) and utils.lidar.add_scan_noise + process_scan on the same clean 1080-beam scans (real scans of
+        the CPU drive). Returns the per-bin difference (noisy bin - clean bin) of both.
+    '''
+    import pickle  # noqa: F401
+    from utils.gpu_env import GpuVecEnv
     from utils.observation import get_obs_config
     from utils.lidar import add_scan_noise, process_scan
-    cfg = get_obs_config(args)
-    lid = cfg['lidar']
+    lid = get_obs_config(args)['lidar']
     rng = np.random.default_rng(0)
-    clean = rng.uniform(0.2, 12.0, (n, 1080)).astype(np.float32)
-    k = 1.0
-    ov = dict(noise_std=lid['noise_std'] * k, dropout_prob=lid['dropout_prob'] * k, spike_short_prob=lid['spike_short_prob'] * k,
-              spike_long_prob=lid['spike_long_prob'] * k, rotation_beams=0)
-    cpu = np.stack([add_scan_noise(c, rng, **{**lid, **ov}) for c in clean]) - clean
-    return clean, cpu
+    env = GpuVecEnv(args, [TRACKS[0]], n, sim_mode='train', obs_noise=True, env_cfg=cfg, auto_reset=False, verbose=False,
+                    use_graphs=False)
+    env.reset(seed=0)
+    # clean scans from the simulator itself (the reset poses)
+    clean = env.scan.float().cpu().numpy()
+    env.rot_beams.zero_()
+    for k in env.lidar_noise:
+        env.lidar_noise[k].fill_(float(lid[k]))
+    gpu_bins = env._observe(env._all, None, True)[:, :88].cpu().numpy()
+    ov = dict(noise_std=lid['noise_std'], dropout_prob=lid['dropout_prob'], spike_short_prob=lid['spike_short_prob'],
+              spike_long_prob=lid['spike_long_prob'], rotation_beams=0)
+    cpu_bins = np.stack([process_scan(add_scan_noise(c, rng, **{**lid, **ov}), **lid) for c in clean])
+    clean_bins = np.stack([process_scan(c, **lid) for c in clean])
+    return gpu_bins - clean_bins, cpu_bins - clean_bins
 
 
 def statistics(args, cfg, episodes, steps):
@@ -292,30 +305,12 @@ def statistics(args, cfg, episodes, steps):
     print(f'{"speed reading err":14s} {c.mean():10.4f} {g.mean():10.4f} {c.std():9.4f} {g.std():9.4f}')
     c = np.array([r['valid'] for r in srows]); g = g_steps['valid']
     print(f'{"preview valid":14s} {c.mean():10.4f} {g.mean():10.4f}')
-    # lidar noise terms on identical clean scans
-    from utils.gpu_env import GpuVecEnv  # noqa: F401
-    import utils.gpu_env as ge
-    clean, cpu_d = scan_noise_check(args)
-    gen = torch.Generator(device='cuda'); gen.manual_seed(0)
-    n = len(clean)
-    sc = torch.as_tensor(clean, device='cuda')
-    from utils.observation import get_obs_config
-    lid = get_obs_config(args)['lidar']
-    nz = sc + torch.randn(n, 1080, generator=gen, device='cuda') * lid['noise_std']
-    m = torch.rand(n, 1080, generator=gen, device='cuda') < lid['spike_short_prob']
-    nz = torch.where(m, nz * (0.1 + 0.6 * torch.rand(n, 1080, generator=gen, device='cuda')), nz)
-    m = torch.rand(n, 1080, generator=gen, device='cuda') < lid['spike_long_prob']
-    nz = torch.where(m, nz + (0.5 + 4.5 * torch.rand(n, 1080, generator=gen, device='cuda')), nz)
-    m = torch.rand(n, 1080, generator=gen, device='cuda') < lid['dropout_prob']
-    nz = torch.where(m, torch.full_like(nz, float('inf')), nz)
-    gpu_d = (nz - sc).cpu().numpy()
-    for name, sel in (('gauss |d|<0.05', lambda d: d[np.isfinite(d) & (np.abs(d) < 0.05)]),):
-        c, g = sel(cpu_d), sel(gpu_d)
-        print(f'lidar {name:16s} cpu std {c.std():.5f} gpu std {g.std():.5f}')
-    for name, f in (('dropout', lambda d: ~np.isfinite(d)), ('long spike', lambda d: np.isfinite(d) & (d > 0.4)),
-                    ('short spike', lambda d: np.isfinite(d) & (d < -0.05))):
-        print(f'lidar {name:16s} cpu rate {f(cpu_d).mean():.5f} gpu rate {f(gpu_d).mean():.5f}')
-    # the GPU env's own noise path (not the copy above) is used in noise_stats_gpu; this checks the formulas
+    # lidar noise + binning on identical clean scans, through each simulator's own code
+    g, c = scan_noise_check(args, cfg)
+    for name, f in (('bin err mean', np.mean), ('bin err std', np.std),
+                    ('|err| p50', lambda d: np.quantile(np.abs(d), 0.5)), ('|err| p99', lambda d: np.quantile(np.abs(d), 0.99)),
+                    ('err < -0.1 rate', lambda d: np.mean(d < -0.1)), ('err > 0.1 rate', lambda d: np.mean(d > 0.1))):
+        print(f'lidar bins {name:16s} cpu {f(c):9.5f}   gpu {f(g):9.5f}')
 
 
 def ref_lap_check(args, cfg, n=400):
@@ -336,9 +331,70 @@ def ref_lap_check(args, cfg, n=400):
           f'{np.median(err):.5f} s (lap bonus error = 20 x 1.12 x this)')
 
 
+# --------------------------------------------------------------------------------------- closed loop, noise on
+def _closed_cpu(job):
+    path, seed, mode = job
+    torch.set_num_threads(1)
+    args = load_config(seed)
+    cfg = ppo_env_cfg(args)
+    env = cpu_env(args, cfg, path, obs_noise=True, sim_mode=mode)
+    env.start_mode = 'center'
+    env.HARD_PROB = 0.0
+    actor, rms = load_policy(args.obs_dim)
+    obs, _ = env.reset(options={'track': os.path.abspath(path)})
+    done, steps = False, 0
+    while not done:
+        with torch.no_grad():
+            a = actor(torch.as_tensor(rms.normalize(obs), dtype=torch.float32)).loc.numpy()
+        obs, r, term, trunc, info = env.step(a)
+        done = term or trunc
+        steps += 1
+    return dict(success=bool(env.success), time=float(env.elapsed), laps=len(env.lap_times), steps=steps)
+
+
+def closed_loop(args, cfg, episodes, n_gpu, mode='eval'):
+    '''39w60 (mean action) closed loop with noise: success rate and 2-lap time, CPU episodes vs GPU envs'''
+    import multiprocessing as mp
+    from utils.gpu_env import GpuVecEnv
+    actor, rms = load_policy(args.obs_dim)
+    actor = actor.cuda()
+    mean = torch.as_tensor(rms.mean, device='cuda'); std = torch.sqrt(torch.as_tensor(rms.var, device='cuda') + 1e-8)
+    print(f'\n=== closed loop, 39w60 mean action, sim_mode {mode}, noise on, start on the centerline, cap 8 ===')
+    for path in TRACKS[:3]:
+        t = time.time()
+        with mp.get_context('spawn').Pool(8) as pool:
+            cpu = pool.map(_closed_cpu, [(path, 100 + i, mode) for i in range(episodes)])
+        t_cpu = time.time() - t
+        env = GpuVecEnv(args, [path], n_gpu, sim_mode=mode, obs_noise=True, env_cfg=cfg, auto_reset=False, verbose=False, seed=7)
+        env.start_mode = 'center'
+        env.HARD_PROB = 0.0
+        obs, _ = env.reset()
+        alive = torch.ones(n_gpu, dtype=torch.bool, device='cuda')
+        succ = torch.zeros(n_gpu, dtype=torch.bool, device='cuda')
+        tend = torch.zeros(n_gpu, dtype=torch.float64, device='cuda')
+        k = 0
+        t = time.time()
+        while bool(alive.any()):
+            with torch.no_grad():
+                a = actor(((obs - mean) / std).float()).loc
+            obs, r, term, trunc, info = env.step(a)
+            k += 1
+            d = (term | trunc) & alive
+            succ |= d & info['success']
+            tend = torch.where(d, env.time_acc[env.k], tend)
+            alive &= ~d
+        t_gpu = time.time() - t
+        cs = np.array([c['success'] for c in cpu]); ct = np.array([c['time'] for c in cpu])
+        gs = succ.cpu().numpy(); gt = tend.cpu().numpy()
+        f = lambda x: f'{np.mean(x):.2f} +- {np.std(x):.2f}' if len(x) else '-'
+        print(f'{os.path.basename(path):26s} CPU {len(cs)} eps: success {cs.mean():.2f}, 2-lap time {f(ct[cs])} s ({t_cpu:.0f} s)  |  '
+              f'GPU {n_gpu} envs: success {gs.mean():.2f}, 2-lap time {f(gt[gs])} s ({t_gpu:.0f} s)', flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--only', choices=['det', 'stat', 'ref'], default=None)
+    ap.add_argument('--only', choices=['det', 'stat', 'ref', 'closed'], default=None)
+    ap.add_argument('--closed_episodes', type=int, default=24)
     ap.add_argument('--max_steps', type=int, default=4000)
     ap.add_argument('--episodes', type=int, default=300)
     ap.add_argument('--cache', default=None, help='pickle of the CPU drives (reused when it exists)')
@@ -352,6 +408,8 @@ def main():
         ref_lap_check(args, cfg)
     if a.only in (None, 'stat'):
         statistics(args, cfg, a.episodes, 40)
+    if a.only in (None, 'closed'):
+        closed_loop(args, cfg, a.closed_episodes, 512)
 
 
 if __name__ == '__main__':

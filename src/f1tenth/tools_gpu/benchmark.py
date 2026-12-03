@@ -91,7 +91,12 @@ def main():
             rows.append((lid, n, sps, el / a.steps * 1e3, peak, dones))
             print(f'[{dev.type} lidar {lid}] N={n:5d}: {sps:10.0f} env steps/s, {el / a.steps * 1e3:7.1f} ms/step, '
                   f'peak memory {peak:7.0f} MiB (bank {mem_bank:.0f}), episodes ended {dones}', flush=True)
-            del env
+            env.close()
+            del env, o, r, te, tr, info
+            import gc
+            gc.collect()
+            if dev.type == 'cuda':
+                torch.cuda.empty_cache()
     if a.cpu_ref:
         from tools_gpu.parity_test import cpu_env
         env = cpu_env(args, cfg, TRACKS[0], obs_noise=True, sim_mode='train')
