@@ -125,6 +125,9 @@ def get_args():
     p.add_argument('--bc_decay_updates', type=int, default=0,
                    help='(12/03) > 0: bc_w goes from --bc_start to --bc_end (geometric) over this many actor updates '
                         'instead of the whole run, e.g. 0.1 -> 1e-4 over 200; 0 = over the whole run (as before)')
+    p.add_argument('--bc_schedule', default='exp', choices=('exp', 'linear'),
+                   help="(12/03) shape of the bc_w decay from --bc_start to --bc_end: 'exp' geometric (as before), "
+                        "'linear' straight line (keeps the anchor through the middle; reaches --bc_end, e.g. 0, at the end)")
     p.add_argument('--bc_freeze_drop', type=float, default=0.0,
                    help='(12/03) > 0: after an evaluation with eval success below IL by more than this (e.g. 0.03), '
                         'bc_w stops decaying (frozen at its value) until the success is back within a third of it')
@@ -491,8 +494,10 @@ def main():
     torch.manual_seed(args.seed)
     torch.set_num_threads(min(8, args.workers))
     il_dir = f'results/{args.il}'
-    actor = IL.actor_from_state(torch.load(f'{il_dir}/checkpoint/model.pt', map_location='cpu')['actor'])
+    il_state = torch.load(f'{il_dir}/checkpoint/model.pt', map_location='cpu', weights_only=False)
+    actor = IL.actor_from_state(il_state['actor'], args)
     args.lidar_embedding = actor.lidar_encoder is not None
+    args.hidden_dim = actor.hidden2_units          # use the actor's middle width for the critic
     os.makedirs(f'{args.save_dir}/backup', exist_ok=True)
     os.makedirs(f'{args.save_dir}/checkpoint', exist_ok=True)
     for f, name in [(IL.task_config(), 'f1tenth.yaml'), ('configs/task/dynamic.yaml', 'dynamic.yaml')]:
@@ -524,14 +529,13 @@ def main():
         raise SystemExit('--bc_lost_off: the IL model has no track-preview input')
     rms = RunningMeanStd('agent_obs', args.obs_dim)
     rms.load(f'{il_dir}/sim2real', required=True)
-    args.hidden_dim = actor.hidden1_units          # critic gets the same width
     std0 = np.array([args.log_std_steer, args.log_std_speed], dtype=np.float32)
 
     def set_log_std(frac):
         with torch.no_grad():
             actor.log_std.copy_(torch.as_tensor(np.maximum(std0 - args.log_std_decay * frac, LOG_STD_MIN + 0.1)))
     set_log_std(0.0)
-    teacher = IL.actor_from_state(actor.state_dict())
+    teacher = IL.actor_from_state(actor.state_dict(), args)
     teacher.eval()
 
     # asymmetric critic: [normalized obs, normalized privileged state]
@@ -924,7 +928,10 @@ def main():
             bc_frac = min(1.0, bc_clock / args.bc_decay_updates)
         else:
             bc_frac = frac
-        bc_w = min(args.bc_start * args.bc_max, args.bc_start * (args.bc_end / args.bc_start) ** bc_frac * bc_boost)
+        if args.bc_schedule == 'linear':
+            bc_w = min(args.bc_start * args.bc_max, (args.bc_start + (args.bc_end - args.bc_start) * bc_frac) * bc_boost)
+        else:
+            bc_w = min(args.bc_start * args.bc_max, args.bc_start * (args.bc_end / args.bc_start) ** bc_frac * bc_boost)
         bc_w *= imitation_guidance
         lr = args.lr + (args.lr_end - args.lr) * frac
         for g in opt_actor.param_groups:
