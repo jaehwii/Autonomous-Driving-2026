@@ -122,6 +122,12 @@ def get_args():
     # behavior cloning towards the IL actor
     p.add_argument('--bc_start', type=float, default=0.5)
     p.add_argument('--bc_end', type=float, default=0.02)
+    p.add_argument('--bc_decay_updates', type=int, default=0,
+                   help='(12/03) > 0: bc_w goes from --bc_start to --bc_end (geometric) over this many actor updates '
+                        'instead of the whole run, e.g. 0.1 -> 1e-4 over 200; 0 = over the whole run (as before)')
+    p.add_argument('--bc_freeze_drop', type=float, default=0.0,
+                   help='(12/03) > 0: after an evaluation with eval success below IL by more than this (e.g. 0.03), '
+                        'bc_w stops decaying (frozen at its value) until the success is back within a third of it')
     p.add_argument('--bc_lost_off', type=int, default=0,
                    help='preview policies: no BC towards the IL teacher on steps without localization (preview valid '
                         '= 0). IL 13 drives poorly there (whole run without localization: 36 %% eval / 69 %% short), '
@@ -484,6 +490,9 @@ def main():
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     torch.set_num_threads(min(8, args.workers))
+    il_dir = f'results/{args.il}'
+    actor = IL.actor_from_state(torch.load(f'{il_dir}/checkpoint/model.pt', map_location='cpu')['actor'])
+    args.lidar_embedding = actor.lidar_encoder is not None
     os.makedirs(f'{args.save_dir}/backup', exist_ok=True)
     os.makedirs(f'{args.save_dir}/checkpoint', exist_ok=True)
     for f, name in [(IL.task_config(), 'f1tenth.yaml'), ('configs/task/dynamic.yaml', 'dynamic.yaml')]:
@@ -509,14 +518,12 @@ def main():
     base_w = base_track_weights(args) if args.get('training_mix') or args.open_train_share > 0 or args.real_train_share > 0 or args.short_share > 0 else None
 
     # IL policy (actor + frozen normalizer) and a frozen copy as the BC teacher
-    il_dir = f'results/{args.il}'
     from utils.observation import get_obs_config
     preview_on = bool(get_obs_config(args)['preview']['enabled'])
     if args.bc_lost_off and not preview_on:
         raise SystemExit('--bc_lost_off: the IL model has no track-preview input')
     rms = RunningMeanStd('agent_obs', args.obs_dim)
     rms.load(f'{il_dir}/sim2real', required=True)
-    actor = IL.actor_from_state(torch.load(f'{il_dir}/checkpoint/model.pt')['actor'])
     args.hidden_dim = actor.hidden1_units          # critic gets the same width
     std0 = np.array([args.log_std_steer, args.log_std_speed], dtype=np.float32)
 
@@ -764,11 +771,13 @@ def main():
     n_updates = int(args.total_steps // args.n_steps)
     actor_start = None                             # first update that trains the actor
     bc_boost = 1.0
+    bc_clock, bc_frozen = 0, False                 # actor updates counted for the bc_w decay (--bc_decay_updates)
     crash_cost = args.crash_start or args.collision_cost   # adapted after evaluations (--crash_adapt)
     bc_dim = torch.tensor([1.0, args.bc_speed])   # BC weight per action (steering, speed)
     tstat = {}                                     # track basename -> [decayed episodes, decayed failures]
     if state is not None:
         total, update, actor_start, bc_boost = state['total'], state['update'], state['actor_start'], state['bc_boost']
+        bc_clock, bc_frozen = state.get('bc_clock', 0), state.get('bc_frozen', False)
         done_stats = state['done_stats']
         tstat = state.get('tstat', {})
         crash_cost = min(state.get('crash_cost', crash_cost), args.crash_max)   # a lowered --crash_max applies at once
@@ -791,7 +800,7 @@ def main():
                           hall=il_hall, hall_res=il_hall_res,
                           real=il_real, real_res=il_real_res,
                           short_res=il_short_res, short_tracks=[os.path.basename(t) for t in short_tracks_eval]),
-                  best=best, log=log, update=update, total=total, actor_start=actor_start, bc_boost=bc_boost,
+                  best=best, log=log, update=update, total=total, actor_start=actor_start, bc_boost=bc_boost, bc_clock=bc_clock, bc_frozen=bc_frozen,
                   crash_cost=crash_cost, retention=retention.state_dict() if retention is not None else None,
                   done_stats=done_stats[-200:], tstat=tstat, np_rng=np.random.get_state(), torch_rng=torch.get_rng_state())
         torch.save(st, resume_path + '.tmp')
@@ -909,7 +918,13 @@ def main():
             actor_start = update
         warm = actor_start is None
         frac = 0.0 if warm else min(1.0, (update - actor_start) / max(1, n_updates - actor_start))
-        bc_w = min(args.bc_start * args.bc_max, args.bc_start * (args.bc_end / args.bc_start) ** frac * bc_boost)
+        if args.bc_decay_updates > 0:
+            if not warm and not bc_frozen:
+                bc_clock += 1
+            bc_frac = min(1.0, bc_clock / args.bc_decay_updates)
+        else:
+            bc_frac = frac
+        bc_w = min(args.bc_start * args.bc_max, args.bc_start * (args.bc_end / args.bc_start) ** bc_frac * bc_boost)
         bc_w *= imitation_guidance
         lr = args.lr + (args.lr_end - args.lr) * frac
         for g in opt_actor.param_groups:
@@ -1098,6 +1113,16 @@ def main():
                 key: list(dict.fromkeys(r[0].split('@', 1)[0] for r in row.get(key, [])))
                 for key in ('res', 'worst_res', 'open_res', 'short_res', 'hall_res',
                             'real_res', 'lost_short_res', 'lost_eval_res')}
+            if args.bc_freeze_drop > 0:
+                was = bc_frozen
+                if succ < il_succ - args.bc_freeze_drop:
+                    bc_frozen = True
+                elif succ >= il_succ - args.bc_freeze_drop / 3:
+                    bc_frozen = False
+                if bc_frozen != was:
+                    cprint(f'[bc] decay {"FROZEN" if bc_frozen else "resumed"} at bc_w {bc_w:.4f} (eval {succ*100:.1f}% vs IL '
+                           f'{il_succ*100:.1f}%)', color='yellow', bold=True)
+                row['bc_frozen'] = bc_frozen
             if args.bc_adapt:
                 # keep the policy near IL while it is worse than IL; relax again once it recovers
                 bc_boost = min(bc_boost * 2.0, 64.0) if succ < il_succ - 0.02 else max(1.0, bc_boost / 2.0)
