@@ -1,6 +1,6 @@
 # VESC 설정 백업
 
-## 현재 (12/03 17:51, 새 모터 튜닝 후) — `vesc6_1203_newmotor_mcconf.xml`, `vesc6_1203_appconf.xml`
+## 현재 (12/03 17:55, 새 모터 튜닝 후; 17:51에 읽은 뒤 Allow Braking만 다시 켬) — `vesc6_1203_newmotor_mcconf.xml`, `vesc6_1203_appconf.xml`
 VESC에서 직접 읽음: `vesc_tool_7.00 --offscreen --vescPort /dev/ttyACM0 --getMcConf ...` (읽기만). FW 4.02, HW 60.
 
 | 항목 | 11/26 (예전 모터) | **12/03 (새 모터, 지금)** |
@@ -9,13 +9,15 @@ VESC에서 직접 읽음: `vesc_tool_7.00 --offscreen --vescPort /dev/ttyACM0 --
 | Observer gain | 8.1e8 | **1.28e9** |
 | 전류 루프 Kp / Ki | 0.0017 / 16.16 | 0.0019 / 16.24 |
 | 속도 PID Kp / Ki / Kd (filter) | 0.006 / 0.006 / 0.0002 (0.1) | **0.0009 / 0.0005 / 0.0001 (0.06)** |
-| 속도 PID Allow Braking | on | **off** |
+| 속도 PID Allow Braking | on | on (17:51에는 off였다가 다시 켬) |
 | 보호 설정 (전류 30 / -30 A, 배터리 60 / -20 A, Absolute Max 80 A, Slow ABS) | | **그대로** |
 
 - 12/03 run_1203_1708의 VESC 고장 4(5.7–6.3 m/s)는 새 모터에 예전 모터의 FOC 값이 들어가 있던 것이 원인으로 보임 →
   측정을 다시 한 뒤 안정 (사용자). 자세한 내용: `src/f1tenth/CAR_RESULTS_1203.md` 4절.
-- **Allow Braking off**: 속도 명령이 실제보다 낮아도 VESC가 능동 제동을 하지 않음(관성으로만 감속). 헤어핀 앞 감속과
-  시뮬레이터 제동 값(`a_brake`)에 영향 → 다음 직선 가속·제동 측정(CAR_PLAN_1203 4번)으로 확인.
+- 11/26 이후 그대로인데 확인할 것 (보호를 올리는 것이 아님):
+  - `si_battery_cells` 3: 배터리는 4셀(완충 약 16.8 V). VESC Tool 배터리 잔량 표시용이라 주행 제어에는 영향 없음.
+  - `l_battery_cut_start` 10 V / `l_battery_cut_end` 8 V: 4셀이면 셀당 2.5 / 2.0 V로, 배터리를 지나치게 방전시킬 수 있음.
+- 속도 PID Kp가 0.006 → 0.0009로 낮아져 속도 명령을 따라가는 반응이 달라짐 → 직선 가속·제동 측정(CAR_PLAN_1203 4번)으로 확인.
 
 ## 11/26 (예전 모터)
 
