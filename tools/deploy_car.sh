@@ -51,7 +51,7 @@ WANT=$(git rev-parse HEAD)
 HAVE=$(ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_HOST" "cd $CAR_WS && git rev-parse HEAD" 2>/dev/null)
 if [ "$HAVE" != "$WANT" ]; then
   echo "[car] git pull did not reach $(git log --oneline -1 | cut -c1-60): pushing from this PC over SSH"
-  git push -q "$CAR_HOST:$CAR_WS" "HEAD:refs/heads/deploy_incoming" --force &&
+  git push -q "$CAR_HOST:${CAR_WS#\$HOME/}" "HEAD:refs/heads/deploy_incoming" --force &&
     ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_HOST" "cd $CAR_WS && git merge -q --ff-only deploy_incoming && git log --oneline -1"
   HAVE=$(ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_HOST" "cd $CAR_WS && git rev-parse HEAD" 2>/dev/null)
   if [ "$HAVE" != "$WANT" ]; then
