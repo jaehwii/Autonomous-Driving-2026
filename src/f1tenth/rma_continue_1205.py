@@ -13,7 +13,8 @@ Overrides vs RMA9 (results/rma/9/backup/rma_args_adapt.json):
                   (both decay to 0 within line_cost_decay_updates x n_steps = 120 x 44000 = 5.3 M steps as before)
     teacher / student checkpoints: results/rma/9/adapt/eval302M.pt (pi and phi of RMA9)
     gpu_envs 16384 (RTX 5060 Ti 8 GB: 32768 is slower), checkpoints / evaluation every 15 M steps
-Environment for the 8 GB GPU / 16 GB PC: F1_MAP_MAX=100 (tracks per family), F1_SIM_WORKERS=4.
+Environment for the 8 GB GPU / 16 GB PC: F1_MAP_MAX=100 (tracks per family on the GPU), F1_SIM_WORKERS=4,
+F1_MAP_ROTATE=30e6: next slice of every family every 30 M steps (a swap takes ~3 min), so all tracks get used.
 '''
 import argparse
 import json
@@ -34,6 +35,7 @@ def main():
     ap.add_argument('--steps', type=float, default=150e6)
     ap.add_argument('--maps', default='', help='F1_MAP_ROOTS (two roots, ":"-separated); empty = installation + installation_1203')
     ap.add_argument('--map_max', type=int, default=100)
+    ap.add_argument('--rotate', type=float, default=30e6, help='steps between track-set rotations (0 = off)')
     a = ap.parse_args()
     args = json.load(open('results/rma/9/backup/rma_args_adapt.json'))
     args.update(OVERRIDES, name=a.name, algo_idx=a.algo_idx, rma_steps=a.steps)
@@ -50,7 +52,7 @@ def main():
                 out.append(f'--{k}')
             continue
         out += [f'--{k}', str(int(v) if isinstance(v, bool) else v)]
-    env = f'F1_MAP_MAX={a.map_max} F1_SIM_WORKERS=4' + (f' F1_MAP_ROOTS={a.maps}' if a.maps else '')
+    env = f'F1_MAP_MAX={a.map_max} F1_SIM_WORKERS=4 F1_MAP_ROTATE={a.rotate:g}' + (f' F1_MAP_ROOTS={a.maps}' if a.maps else '')
     print(f'{env} python -u train_rma_gpu.py ' + ' '.join(out))
 
 

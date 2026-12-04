@@ -597,6 +597,7 @@ class GpuF1Env:
         line_cfg = None
         if not self.preview_cfg['enabled']:
             line_cfg = get_preview_config({'track_preview': {'enabled': True}})    # F1Wrapper._line_ref without a preview
+        self._line_cfg = line_cfg
         self.bank = bank if bank is not None else GpuTrackBank(paths, self.preview_cfg if self.preview_cfg['enabled'] else None,
                                                                line_cfg, dev, workers=workers)
         if bank is not None and bank.paths != paths:
@@ -717,6 +718,32 @@ class GpuF1Env:
         if self.mode == 'worst' and key in self.s2r and key in self.WORST_END:
             return torch.full((n,), float(self.s2r[key][self.WORST_END[key]]), dtype=F64, device=self.device)
         return torch.full((n,), float(self.s2r.get(f'{key}_nominal', default)), dtype=F64, device=self.device)
+
+    # ------------------------------------------------------------------ track rotation (12/05)
+    def swap_tracks(self, families, workers=4):
+        '''replace the track set (same family names, e.g. the next slice of every family when not all tracks fit on
+        the GPU): the old bank is freed first. Every env must be reset afterwards (reset()), and track weights set
+        again (set_track_weights: they are per track).'''
+        from utils.gpu_sim import GpuTrackBank as _Bank
+        if list(families) != self.family_names:
+            raise ValueError(f'swap_tracks: families {list(families)} != {self.family_names}')
+        paths, fam_tracks = [], []
+        for name in self.family_names:
+            ids = []
+            for q in families[name]:
+                q = os.path.abspath(q)
+                if q not in paths:
+                    paths.append(q)
+                ids.append(paths.index(q))
+            fam_tracks.append(torch.as_tensor(ids, dtype=torch.int64, device=self.device))
+        self.bank, self.line = None, None
+        if self.device.type == 'cuda':
+            torch.cuda.empty_cache()
+        self.bank = _Bank(paths, self.preview_cfg if self.preview_cfg['enabled'] else None, self._line_cfg, self.device,
+                          workers=workers)
+        self.line = self.bank.pv if self.preview_cfg['enabled'] else self.bank.ln
+        self.fam_tracks = fam_tracks
+        self.fam_p = [None] * len(self.family_names)
 
     # ------------------------------------------------------------------ track sampling
     def set_track_weights(self, weights, default=1.0):

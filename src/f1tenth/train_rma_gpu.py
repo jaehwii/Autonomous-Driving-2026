@@ -136,7 +136,7 @@ def parse_kv(text):
     return {k: float(v) for k, v in (kv.split('=') for kv in text.split(',') if kv)}
 
 
-def all_map_families():
+def all_map_families(rotation=0):
     """every track set: installation (this PC) + installation_1203 (portable branch, MLTS race lines); held-out splits
     out (generated _w105, hall block 3 except the 2025 copies, short holdouts, open-space test, style eval splits)"""
     from utils.track_hall import is_holdout as hall_hold
@@ -155,12 +155,22 @@ def all_map_families():
         short=[p for p in g('maps_short/*.npz') if not short_hold(p)],
         real=sorted(glob.glob(os.path.join(roots[1], 'maps_real', '*.npz')) + glob.glob(os.path.join(roots[1], 'maps_real', 'Qualify1202_variants', '*.npz'))),
         style=sorted(glob.glob(os.path.join(roots[1], 'maps_style_1203', '*', 'train', '*.npz'))))
-    # (12/05) F1_MAP_MAX=n: at most n tracks per family, evenly spread over the sorted list (an 8 GB GPU / 16 GB PC
-    # holds ~650 tracks: 688 tracks = 2.2 GB of grids)
+    # (12/05) F1_MAP_MAX=n: at most n tracks per family on the GPU at a time (an 8 GB GPU / 16 GB PC holds ~650
+    # tracks: 688 tracks = 2.2 GB of grids). A larger family is split into ceil(len / n) fixed slices (a seeded
+    # shuffle, so every slice spreads over the family); `rotation` picks slice rotation % slices. With
+    # F1_MAP_ROTATE (steps) the trainer moves to the next rotation periodically, so every track is used over a run.
     cap = int(os.environ.get('F1_MAP_MAX', '0') or 0)
     if cap > 0:
-        fam = {k: [v[int(i)] for i in np.linspace(0, len(v) - 1, cap).round()] if len(v) > cap else v
-               for k, v in fam.items()}
+        out = {}
+        for k, v in fam.items():
+            if len(v) <= cap:
+                out[k] = v
+                continue
+            order = np.random.default_rng(1205).permutation(len(v))
+            n_sl = int(math.ceil(len(v) / cap))
+            sl = np.array_split(order, n_sl)[rotation % n_sl]
+            out[k] = [v[i] for i in sorted(sl)]
+        fam = out
     return {k: [os.path.abspath(p) for p in v] for k, v in fam.items()}
 
 
@@ -518,7 +528,28 @@ def train_teacher(args, ra, env, evaluator, base, enc, ref, norm, preview_on, de
     sel = live_cars(env, dev)
     hist_rows = []
     T_START = time.time()
+    rot_every = float(os.environ.get('F1_MAP_ROTATE', '0') or 0)
+    rotation, next_rot = 0, rot_every
     while it < n_iters:
+        if ra.all_maps and rot_every > 0 and total >= next_rot:          # (12/05) next slice of every family
+            rotation += 1
+            next_rot += rot_every
+            tsw = time.time()
+            fams_all = all_map_families(rotation)
+            env.swap_tracks({k: fams_all[k] for k in env.family_names},
+                            workers=int(os.environ.get('F1_SIM_WORKERS', 0)) or 4)
+            base_w = {nm: 1.0 / max(float(L), 10.0) for nm, L in zip(env.bank.names, env.bank.length)}
+            env.set_track_weights(*TP.track_weights(tstat, args.track_focus, base=base_w, by_group=args.focus_by_group)[:2])
+            obs, priv = env.reset()
+            env.obs_now = obs
+            desync(env, ra.desync, act_sample, dev)
+            obs = env.obs_now
+            priv = env._privileged(torch.arange(N, device=dev))
+            if hist is not None:
+                hist.zero_()                         # every episode restarted: empty histories, as after a reset
+            ep_ret.zero_(); ep_len.zero_(); ep_speed.zero_(); ep_vmax.zero_(); disc.zero_()
+            print(f'[maps] rotation {rotation}: ' + ', '.join(f'{k} {len(v)}' for k, v in fams_all.items())
+                  + f' tracks ({time.time() - tsw:.0f} s)', flush=True)
         tr0 = time.time()
         LV = torch.empty(T, sel.numel(), 5, dtype=F64, device=dev)
         # ---- schedules (in steps since the actor started; CPU-script updates of --n_steps steps for line guidance)
