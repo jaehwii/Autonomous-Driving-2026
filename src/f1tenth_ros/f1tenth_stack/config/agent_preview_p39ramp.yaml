@@ -32,8 +32,9 @@ agent_node:
     loc_stride: 3
     # 12/02: battery-checker alarms on straights (any battery) and VESC fault 4 at accel -> brake switches come with
     # sudden speed-command steps (current jumps to ~30 A). Slew limit [m/s per s], 0 = off (same in the simulator).
-    speed_slew_up: 6.0
-    speed_slew_down: 10.0
+    # 12/04: off (user: VESC re-tuned 12/03 17:50; 12/03 runs showed no effect either way). Was 6.0 / 10.0.
+    speed_slew_up: 0.0
+    speed_slew_down: 0.0
     # 12/03: particle-filter localization (utils/localizer_pf.py, after ForzaETH SynPF). Replay of the 12/02 logs with this
     # node: run 2156 99 % valid (car live 70 %, old icp offline 88 %), run 2054 93 % (icp 76 %, longest loss 16 s -> 2.7 s).
     # Back to the old one: loc_method icp
