@@ -102,6 +102,15 @@ class ParticleLocalizer(ScanLocalizer):
         inject_track=0.0,       # tracking: (off) share redrawn each scan
         pf_refine=True,         # ICP on the particle mean (cm accuracy); rejected if it moves > refine_max
         refine_max=0.3,         # [m]
+        pf_deskew=False,        # (12/04, off: offline no better, alone worse) beams moved to the mid-sweep car pose (motion from odom over the scan period):
+                                # at 8 m/s the car moves 0.15 m during the 270 deg sweep; the filter lagged 10-21 %
+                                # on the long straight (runs 1731 / 1838 / 1848)
+        stuck_window=12,        # (12/04) odometry check over this many filter steps (~0.4 s): the pose moved less
+        stuck_ratio=0.5,        # than this share of the odom path ...
+        stuck_path=0.6,         # [m] ... while the odom path was at least this -> the filter is stuck (it held
+                                # (13.8-14.0, -3.0) for 1.2-1.6 s while the car moved 2-3 m: 1731 / 1741 / 1838 / 1848
+                                # crashes) -> dead-reckon from the pose at the window start with the odom and redraw
+                                # the particles there. 0 = off
         seed=0)
 
     def __init__(self, map_dir, laser_x=0.13, **cfg):
@@ -115,7 +124,9 @@ class ParticleLocalizer(ScanLocalizer):
         self._sensor_table()
         self.parts = None
         self.w = None
-        self.pf_stats = dict(ms=[])
+        self.pf_stats = dict(ms=[], stuck=0)
+        self.stamp, self.last_stamp = None, None     # scan time, set by the caller (CarPreview.features) if known
+        self.track = []                              # (odom, pose) of the last filter steps (stuck check)
 
     # ------------------------------------------------------------------ lookup table + sensor model
     def _load_glt(self, map_dir):
@@ -157,13 +168,25 @@ class ParticleLocalizer(ScanLocalizer):
         tab /= tab.sum(axis=0, keepdims=True)
         self.log_table = np.log(np.maximum(tab, 1e-12)) / p['squash']
 
-    def _beams(self, ranges, angles):
+    def _beams(self, ranges, angles, motion=None):
+        '''motion: the car's (dx, dy, dyaw) over one scan period (25 ms) in its frame -> beams deskewed to mid-sweep'''
         n = self.pf['n_beams']
-        a = np.asarray(angles, float)
-        idx = np.linspace(0, len(a) - 1, n).round().astype(int)
+        a_all = np.asarray(angles, float)
+        idx = np.linspace(0, len(a_all) - 1, n).round().astype(int)
         r = np.asarray(ranges, float)[idx]
-        r = np.where(np.isfinite(r) & (r > self.cfg['r_min']), np.minimum(r, self.pf['max_range']), self.pf['max_range'])
-        return np.minimum(np.rint(r / self.gres), self.max_c).astype(np.int64), a[idx]
+        a = a_all[idx]
+        hit = np.isfinite(r) & (r > self.cfg['r_min']) & (r < self.pf['max_range'])
+        r = np.where(hit, r, self.pf['max_range'])
+        if motion is not None and self.pf['pf_deskew'] and np.any(np.abs(motion) > 1e-4):
+            f = (a - a_all[0]) / max(a_all[-1] - a_all[0], 1e-6) * self.cfg['sweep_frac']   # beam time [periods]
+            k = 0.5 * self.cfg['sweep_frac'] - f                                           # periods to mid-sweep
+            x, y = self.laser_x + r * np.cos(a), r * np.sin(a)
+            dx, dy, dth = k * motion[0], k * motion[1], k * motion[2]
+            c, sn = np.cos(-dth), np.sin(-dth)
+            x, y = c * x - sn * y - dx, sn * x + c * y - dy
+            r2, a2 = np.hypot(x - self.laser_x, y), np.arctan2(y, x - self.laser_x)
+            r, a = np.where(hit, r2, r), np.where(hit, a2, a)          # no-return beams keep their angle
+        return np.minimum(np.rint(r / self.gres), self.max_c).astype(np.int64), a
 
     def _expected(self, parts, beam_angles):
         '''expected range [cells] of every beam from every particle (laser at laser_x ahead of base_link)'''
@@ -209,6 +232,7 @@ class ParticleLocalizer(ScanLocalizer):
         self.parts = self._spread(np.asarray(pose, float), n, 0.08, 0.05)
         self.w = np.full(n, 1.0 / n)
         self.pf_lost_scans = 0
+        self.track = []
 
     # ------------------------------------------------------------------ one scan
     def _motion(self, rel, speed):
@@ -274,7 +298,12 @@ class ParticleLocalizer(ScanLocalizer):
             odom = self.last_odom if self.last_odom is not None else np.zeros(3)
         rel = np.zeros(3) if self.last_odom is None else relative(self.last_odom, odom)
         self.last_odom = odom
-        speed = float(np.hypot(rel[0], rel[1])) * 40.0
+        # time since the last filter step (the car runs it at 25-30 Hz of the 40 Hz scans)
+        dt = 0.025
+        if self.stamp is not None and self.last_stamp is not None:
+            dt = min(max(self.stamp - self.last_stamp, 0.02), 0.2)
+        self.last_stamp = self.stamp
+        speed = float(np.hypot(rel[0], rel[1])) / dt
         info = {}
         self.stats['steps'] += 1
         # 1. lost: redraw a share along the course (augmented MCL); 2. motion; 3. weights from the scan
@@ -288,7 +317,7 @@ class ParticleLocalizer(ScanLocalizer):
                 self.w[j] = 1.0 / len(self.w)
                 self.w /= self.w.sum()
         self._motion(rel, speed)
-        obs, ba = self._beams(ranges, angles)
+        obs, ba = self._beams(ranges, angles, rel * (0.025 / dt))
         logw = self._weigh(obs, ba) + np.log(np.maximum(self.w, 1e-300))
         logw -= logw.max()
         w = np.exp(logw)
@@ -329,6 +358,21 @@ class ParticleLocalizer(ScanLocalizer):
             if self.bad >= self.cfg['hold'] and not self.lost:
                 self.lost = True
                 self.confirm = 0
+        # stuck check: the pose barely moved while the odometry went on (see stuck_ratio)
+        if p['stuck_path'] > 0 and not self.lost:
+            self.track.append((odom.copy(), np.array(pose, float)))
+            if len(self.track) > p['stuck_window']:
+                self.track.pop(0)
+                o0, p0 = self.track[0]
+                path = sum(np.hypot(*(b[0][:2] - a_[0][:2])) for a_, b in zip(self.track[:-1], self.track[1:]))
+                disp = float(np.hypot(*(pose[:2] - p0[:2])))
+                if path >= p['stuck_path'] and disp < p['stuck_ratio'] * path:
+                    pose = compose(p0, relative(o0, odom))
+                    self.parts = self._spread(pose, len(self.parts), 0.15, 0.08)
+                    self.w = np.full(len(self.parts), 1.0 / len(self.parts))
+                    self.track = []
+                    self.pf_stats['stuck'] += 1
+                    info['stuck'] = (round(path, 2), round(disp, 2))
         self.pose = pose
         self.valid = not self.lost and self.bad < self.cfg['hold'] and self.confirm == 0
         info.update(res=res, inliers=n_in, accepted=bool(ok), explained=ex, confirming=self.confirm)

@@ -638,7 +638,9 @@ class AgentNode(Node):
     t0 = time.monotonic()
     self.zoneCap()
     cap = self.speed_limit if self.speed_limit > 0 else None
-    feat, pose, valid, info = self.carpv.features(ranges, angles, self.odom_pose, cap)
+    st_ = scan_msg.header.stamp
+    stamp = float(st_) if isinstance(st_, (int, float)) else st_.sec + 1e-9 * st_.nanosec
+    feat, pose, valid, info = self.carpv.features(ranges, angles, self.odom_pose, cap, stamp=stamp)
     dt = time.monotonic() - t0
     if info.get('switched'):
       self.get_logger().warn(f"[preview] {info['switched']}")

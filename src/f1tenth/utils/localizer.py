@@ -491,8 +491,10 @@ class CarPreview:
                 return int(i)
         return int(np.argmin(d))
 
-    def features(self, ranges, angles, odom, speed_cap=None):
-        '''-> (preview features, base_link pose or None, valid, info)'''
+    def features(self, ranges, angles, odom, speed_cap=None, stamp=None):
+        '''-> (preview features, base_link pose or None, valid, info). stamp: scan time [s] (particle filter timing)'''
+        if hasattr(self.loc, 'stamp'):
+            self.loc.stamp = stamp
         pose, valid, info = self.loc.step(ranges, angles, odom)
         self.n += 1
         self.n_valid += int(bool(valid))
