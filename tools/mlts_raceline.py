@@ -228,7 +228,10 @@ def optimize_track(path, clearance, lim, log=print):
     if KMAX_SIDE is not None:       # per side: the fallback LOWERS kmax by 0.05 on each side (12/05)
         # (+0.05 gave left R 0.83 m = the car's full lock; with the tighter limit the line hugs the hairpin wall and
         #  fails the body check, a wider turn passes: Qualify1202_rev 0.30 m ok at 1.11 / 1.05, not at 1.16 / 1.05)
-        tries = ((0.02, KMAX_SIDE), (0.05, KMAX_SIDE), (0.02, (KMAX_SIDE[0] - 0.05, KMAX_SIDE[1] - 0.05)))
+        #  12/05 b: one side at a time first (Qualify1202_rev needs the wider left turn, a wider right one breaks it)
+        kl, kr = KMAX_SIDE
+        tries = ((0.02, KMAX_SIDE), (0.05, KMAX_SIDE), (0.02, (kl - 0.05, kr)), (0.02, (kl, kr - 0.05)),
+                 (0.02, (kl - 0.05, kr - 0.05)))
     else:
         tries = ((0.02, KMAX), (0.05, KMAX), (0.02, max(KMAX, KMAX_FALLBACK)))
     for smooth, kmax in tries:   # (KMAX: --kmax)
