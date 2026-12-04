@@ -26,6 +26,31 @@ from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 import numpy as np
 
+
+class RmaPolicy:
+  '''RMA (gpu-sim branch): z = phi(history of [normalized obs, clamped action], `hist` steps), action = pi([obs, z]).
+  Called like actor.pt (normalized obs in, .loc out); every call pushes this step into the history.'''
+
+  def __init__(self, path, obs_dim, device):
+    import utils.rma_nets  # noqa: F401  (the pickled Adaptation / Encoder classes)
+    ck = torch.load(path, map_location='cpu', weights_only=False)
+    self.base, self.phi = ck['base_module'].to(device).eval(), ck['phi_module'].to(device).eval()
+    self.H, self.z_dim, self.obs_dim, self.device = int(ck['hist']), int(ck['z_dim']), obs_dim, device
+    if self.base.fc1.in_features != obs_dim + self.z_dim:
+      raise RuntimeError(f'RMA pi takes {self.base.fc1.in_features} inputs, obs_dim {obs_dim} + z {self.z_dim}')
+    self.reset()
+
+  def reset(self):
+    self.hist = torch.zeros(1, self.H, self.obs_dim + 2, dtype=torch.float32, device=self.device)
+
+  def __call__(self, state):
+    s = state.reshape(1, -1)
+    with torch.no_grad():
+      z = self.phi(self.hist)
+      a = torch.clamp(self.base(torch.cat([s, z], -1)).mean, -1, 1)
+      self.hist = torch.cat([self.hist[:, 1:], torch.cat([s, a], 1)[:, None]], 1)
+    return EasyDict(loc=a[0])
+
 ODOM_TIMEOUT = 0.5      # [s] don't drive if the speed reading is older than this
 TELEOP_HOLD = 0.25      # [s] a /teleop message newer than this = the keyboard (mux priority 100, timeout 0.2 s) has the car
 VESC_SERVO_RANGE = (0.0, 1.0)   # VESC firmware clamps the servo output to this, whatever vesc.yaml says
@@ -102,6 +127,9 @@ class AgentNode(Node):
     # most fallback_speed_limit) while the localization keeps searching; back to this model once the pose is valid again.
     # Set -> lost_stop is not used. '' = no fallback (lost_stop applies). 11/26: PPO 12 u190 drove 143 m clean at cap 4
     self.declare_parameter('fallback_name', '')
+    # RMA model (gpu-sim branch, train_rma_gpu.py): checkpoint path relative to src/f1tenth, e.g.
+    # results/rma/9/adapt/eval302M.pt. Then a = pi(norm(obs), phi(last `hist` [norm(obs), a])).mean replaces actor.pt
+    self.declare_parameter('rma_ckpt', '')
     self.declare_parameter('fallback_algo_idx', 0)
     self.declare_parameter('fallback_speed_limit', 4.0)
     self.declare_parameter('lost_switch', 0.3)
@@ -264,7 +292,12 @@ class AgentNode(Node):
     try:
       self.obs_rms = RunningMeanStd('agent_obs', self.obs_dim)
       self.obs_rms.load(save_dir, required=True)
-      self.actor = torch.load(f'{save_dir}/actor.pt').to(self.device)
+      rma_ckpt = self.get_parameter('rma_ckpt').value
+      if rma_ckpt:
+        self.actor = RmaPolicy(os.path.join(sim_path, rma_ckpt), self.obs_dim, self.device)
+        self.get_logger().info(f'[model] RMA {rma_ckpt}: history {self.actor.H} steps, z {self.actor.z_dim}')
+      else:
+        self.actor = torch.load(f'{save_dir}/actor.pt').to(self.device)
       self.get_logger().info('[model] agent load success')
     except Exception as e:
       self.get_logger().error(f'[model] agent load failed from {save_dir}: {e!r}')
@@ -272,6 +305,8 @@ class AgentNode(Node):
     # one forward pass now: the first real call took 1.8-3.1 s on the car (11/24 logs) while ~10 scans queued up
     with torch.no_grad():
       self.actor(torch.zeros(self.obs_dim, dtype=torch.float32, device=self.device))
+    if hasattr(self.actor, 'reset'):
+      self.actor.reset()
     self.prim = EasyDict(args=self.args, obs_cfg=self.obs_cfg, history=self.history, rms=self.obs_rms, actor=self.actor,
                          cmd_gain=self.cmd_gain, name=f'{name}/{algo_idx}')
     self.fb, self.fb_on = None, False
@@ -443,6 +478,8 @@ class AgentNode(Node):
 
   def resetHistories(self):
     self.history.reset()
+    if hasattr(getattr(self, 'actor', None), 'reset'):
+      self.actor.reset()      # RMA: a new run starts with an empty history, like an episode in train_rma_gpu.py
     if getattr(self, 'fb', None) is not None:
       self.fb.history.reset()
 
