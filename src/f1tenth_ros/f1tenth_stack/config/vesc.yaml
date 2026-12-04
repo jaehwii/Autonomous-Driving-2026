@@ -24,8 +24,8 @@
     speed_max: 30000.0
     position_min: 0.0
     position_max: 0.0
-    servo_min: 0.04   # 12/04: 0.02 still had a VESC fault at full right (run_1204_1927); servo range check: wheel turns to 0.02 (logs/servo_range_1204)
-    servo_max: 0.92   # 12/04: 0.96 still had 2 VESC faults at full left (run_1204_1927); range check: wheel stops turning after 0.90 (1st run) or 0.96 (2nd)
+    servo_min: 0.0    # 12/04: back to the full range (0.02-0.96 and 0.04-0.92 did not stop the VESC faults, runs 1927 + next)
+    servo_max: 1.0    # 12/04: back to the full range
 
 # No longer needed, all parameters are shared
 # ackermann_to_vesc_node:
