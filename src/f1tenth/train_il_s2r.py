@@ -89,7 +89,10 @@ def expert_kwargs(env):
                 corner_lad_cap=cfg.get('corner_lad_cap'), corner_lad_kappa=cfg.get('corner_lad_kappa', 0.5),
                 merge_deadband=cfg.get('merge_deadband', 0.0), merge_power=cfg.get('merge_power', 1.0),
                 merge_dist_straight=cfg.get('merge_dist_straight'),
-                combined=bool(cfg.get('combined_friction', False)))   # (12/03) friction-ellipse speed table
+                combined=bool(cfg.get('combined_friction', False)),   # (12/03) friction-ellipse speed table
+                merge_max_drop=cfg.get('merge_max_drop'),               # (12/04) no hard braking from the merge slowdown
+                understeer_comp=bool(cfg.get('understeer_comp', False)),  # (12/04) wheel angle for the wanted curvature
+                **({'merge_dist': float(cfg['merge_dist'])} if cfg.get('merge_dist') is not None else {}))
 STEER_LOSS_WEIGHT = 2.0         # steering errors matter more than speed errors
 
 

@@ -118,8 +118,13 @@ sim2real:
   steer_delay_nominal: 0.12   #     (was [0.05, 0.20], 0.10)
   # full lock per side [rad]: 11/24 tape 0.50 on both sides (hardware stops); down to 0.45 for the measuring error
   # (11/23 read 0.41, likely with the right side short of its stop). Worst case = the low end.
-  steer_left_max: [0.45, 0.50]
-  steer_left_max_nominal: 0.50
+  # 12/04: 12/03 car runs 1633 / 1651 / 1708 (localization track, command held at full lock, ~1.7 m/s): left (servo 1.0,
+  # end of the configured servo range) radius 0.90-0.95 m, right (servo 0.061, mechanical stop) 0.70-0.79 m. Same speed
+  # and full lock in this simulator (tire slip included): 0.71-0.82 m on both sides -> right matches, only the left turns
+  # wider; the car hit a left hairpin's exit wall where the policy unwound early. Left 0.36-0.42 reproduces 0.90-0.95 m.
+  # If the left servo range is fixed on the car (wheel reaching its mechanical stop), go back to 0.45-0.50.
+  steer_left_max: [0.36, 0.42]
+  steer_left_max_nominal: 0.39
   steer_right_max: [0.45, 0.50]
   steer_right_max_nominal: 0.50
   # real wheel angle / commanded angle in the mid range (full lock stays 0.41 rad, see utils/env.py step).
@@ -190,6 +195,9 @@ expert_plan:
   corner_lad_kappa: 0.5
   invert_steer_response: true # expert's physical wheel angle -> command through episode's linkage model
   combined_friction: true
+  # (12/04) wheel angle for the curvature pure pursuit wants, from the episode's vehicle model (the sim car turns only
+  # ~43 % of the geometric curvature at 7.7 m/s; without it the expert ran up to 1 m wide in fast curves, RACELINE_1203.md 9)
+  understeer_comp: true
 training_mix:
   hall: 0.40
   short: 0.30

@@ -380,7 +380,8 @@ class RacelinePlanner:
                  max_steer_right=None, sim_agent=None,
                  merge_speed=2.0, a_lat_steer=None, steer_speed_mode='cap', lad_off_gain=0.0,
                  corner_lad_cap=None, corner_lad_kappa=0.5, merge_deadband=0.0, merge_power=1.0,
-                 merge_dist_straight=None, straight_kappa=0.15, straight_ahead=3.0, combined=False):
+                 merge_dist_straight=None, straight_kappa=0.15, straight_ahead=3.0, combined=False,
+                 merge_max_drop=None, understeer_comp=False):
         from utils.raceline import speed_profile
         self.merge_dist = merge_dist
         # far from the line the expert slows towards this, not towards v_min (with min_speed 0.5 it
@@ -414,6 +415,17 @@ class RacelinePlanner:
         # wider distance instead of merge_dist: a small offset on a straight is harmless and the speed is highest
         # there; in corners the slowdown stays (it catches the car running wide at the exit). None = off
         self.merge_dist_straight = merge_dist_straight
+        # [m/s] or None (12/04): the merge slowdown never commands more than this below the current speed. At 7-8 m/s
+        # in a fast corner a 0.1-0.2 m tracking error cut the command by 2-3 m/s: full braking at the grip limit
+        # unloaded the rear tires and the car slid into the wall (big MLTS tracks, RACELINE_1203.md section 9)
+        self.merge_max_drop = None if merge_max_drop is None else float(merge_max_drop)
+        # (12/04) the simulated car understeers more with speed: path curvature / (tan(steer) / wheelbase) is ~0.94 at
+        # 3 m/s, ~0.74 at 4.75, ~0.43 at 7.7 (RACELINE_1203.md section 9). Pure pursuit asks for the geometric angle,
+        # so at 7-8 m/s the expert ran up to 1 m wide in gentle curves and hit the wall. With this on, the curvature pure
+        # pursuit wants is turned into the wheel angle that gives it in steady state for this episode's vehicle model
+        # (table from the simulator's own dynamics, sim_agent).
+        self.understeer_comp = bool(understeer_comp) and sim_agent is not None
+        self._us_table = None
         self.straight_kappa, self.straight_ahead = float(straight_kappa), float(straight_ahead)
         self.on_line = False
         line = track.raceline
@@ -494,6 +506,48 @@ class RacelinePlanner:
             th += v / self.wheelbase * np.tan(d) * dt
         return x, y, th, v
 
+    US_SPEEDS = np.arange(0.5, 9.01, 0.5)
+    US_STEERS = np.array([0.0, 0.01, 0.02, 0.035, 0.05, 0.07, 0.1, 0.13, 0.17, 0.22, 0.28, 0.35, 0.42, 0.5])
+    _US_CACHE = {}
+
+    def _understeer_table(self, n_state, dt=0.025, steps=60):
+        '''steady-state path curvature k[v, steer] of the episode's vehicle model (constant speed and wheel angle)'''
+        ag = self.sim_agent
+        key = tuple(sorted((k, float(v)) for k, v in ag.params.items() if np.isscalar(v)))
+        if key in self._US_CACHE:
+            return self._US_CACHE[key]
+        K = np.zeros((len(self.US_SPEEDS), len(self.US_STEERS)))
+        for a, v in enumerate(self.US_SPEEDS):
+            for b, d in enumerate(self.US_STEERS[1:], 1):
+                xs = np.zeros(n_state)
+                xs[2], xs[3] = d, v
+                ks = []
+                for t in range(steps):
+                    accl, sv = ag.action_type.act(action=(v, d), state=xs, params=ag.params)
+                    xs = ag.integrator.integrate(f=ag.model.f_dynamics, x=xs, u=np.array([sv, accl]), dt=dt, params=ag.params)
+                    if t >= steps - 10 and n_state > 5:
+                        ks.append(xs[5] / max(xs[3], 0.1))
+                K[a, b] = np.mean(ks) if ks else np.tan(d) / self.wheelbase
+        K = np.maximum.accumulate(np.abs(K), axis=1)               # monotonic in the angle (flat past the tire peak)
+        self._US_CACHE[key] = K
+        return K
+
+    def _compensate(self, steer, v, n_state):
+        '''wheel angle that gives the pure-pursuit curvature tan(steer) / wheelbase at speed v in steady state'''
+        if self._us_table is None:
+            self._us_table = self._understeer_table(n_state)
+        K = self._us_table
+        k_des = abs(np.tan(steer)) / self.wheelbase
+        a = float(np.clip(np.interp(v, self.US_SPEEDS, np.arange(len(self.US_SPEEDS))), 0, len(self.US_SPEEDS) - 1))
+        a0 = int(np.floor(a)); a1 = min(a0 + 1, len(self.US_SPEEDS) - 1); w = a - a0
+        row = (1 - w) * K[a0] + w * K[a1]
+        top = int(np.argmax(row >= row[-1] - 1e-9))                  # first angle that reaches the plateau
+        if k_des >= row[top]:
+            d = self.US_STEERS[top]
+        else:
+            d = float(np.interp(k_des, row[:top + 1], self.US_STEERS[:top + 1]))
+        return float(np.sign(steer) * max(d, abs(steer) if v < self.US_SPEEDS[0] else 0.0))
+
     def plan(self, state, steer_queue=(), speed_queue=(), dt=0.025):
         x, y, th, v = self.predict(state, steer_queue, speed_queue, dt)
         pos = np.array([x, y])
@@ -508,6 +562,8 @@ class RacelinePlanner:
         dx, dy = target - pos
         local_y = -np.sin(th) * dx + np.cos(th) * dy
         steer = np.arctan(self.wheelbase * 2.0 * local_y / max(dx * dx + dy * dy, 1e-6))
+        if self.understeer_comp:
+            steer = self._compensate(steer, v, len(state))
         steer = float(np.clip(steer, -self.max_steer_right, self.max_steer_left))
         # speed for where the car will be when this command lands (a little ahead of the prediction)
         speed = float(self.v_profile[(i + int(round(0.3 / self.ds))) % self.n])
@@ -525,7 +581,10 @@ class RacelinePlanner:
         md = self.merge_dist
         if self.merge_dist_straight is not None and self.on_line and self.straight_ahead_mask[i]:
             md = float(self.merge_dist_straight)
-        speed = min(speed, mv + (speed - mv) * max(0.0, 1.0 - min(e_m / md, 1.0) ** self.merge_power))
+        slowed = mv + (speed - mv) * max(0.0, 1.0 - min(e_m / md, 1.0) ** self.merge_power)
+        if self.merge_max_drop is not None and slowed < speed:
+            slowed = max(slowed, min(speed, float(state[3]) - self.merge_max_drop))
+        speed = min(speed, slowed)
         if self.steer_speed_mode == 'start' and not self.merged:
             t = self.xy[(i + 1) % self.n] - self.xy[i - 1]
             yaw_err = abs((np.arctan2(t[1], t[0]) - th + np.pi) % (2 * np.pi) - np.pi)

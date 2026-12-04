@@ -144,8 +144,10 @@ class MLTS:
         if self.veh_data.get("kappa_max"):
             _V = x_unscaled[state_idx["V"], :-1]
             _ay = x_unscaled[state_idx["ay"], :-1]
-            opti.subject_to(_ay <= self.veh_data["kappa_max"] * _V ** 2)
-            opti.subject_to(-_ay <= self.veh_data["kappa_max"] * _V ** 2)
+            k_left = self.veh_data.get("kappa_max_left") or self.veh_data["kappa_max"]     # ay > 0: left turn
+            k_right = self.veh_data.get("kappa_max_right") or self.veh_data["kappa_max"]
+            opti.subject_to(_ay <= k_left * _V ** 2)
+            opti.subject_to(-_ay <= k_right * _V ** 2)
         # GGV constraint: g(ax, ay, V) <= 1
         opti.subject_to(self.ggv.g(x_unscaled[[state_idx["ax"], state_idx["ay"], state_idx["V"]], :-1]) <= 1)
         # fmt: on
@@ -391,6 +393,8 @@ class MLTS:
             "v_min": data.get("v_min", 5.0),
             "v_max": data["v_max"],
             "kappa_max": data.get("kappa_max"),
+            "kappa_max_left": data.get("kappa_max_left"),
+            "kappa_max_right": data.get("kappa_max_right"),
         }
         if veh_data["v_min"] >= veh_data["v_max"]:
             raise ValueError("v_min must be lower than v_max")

@@ -44,6 +44,11 @@ KMAX = 1.30            # [1/m] path curvature (R 0.77 m). Lock 0.5 rad / wheelba
                        # hairpins (12/03 closed loop: 39/48 at 1.45, 45/48 at 1.30, 40/48 at 1.20)
 KMAX_FALLBACK = 1.45   # tracks where KMAX does not fit inside the clearance corridor
 CURV_LIMIT = 1.51      # check: curvature over 0.5 m (as mintime_raceline)
+# (12/04) per side, from the 12/03 car runs (full lock held at ~1.6 m/s): left radius 0.90-0.95 m, right 0.70-0.79 m.
+# None = symmetric KMAX / CURV_LIMIT as before. Set by --kmax_left / --kmax_right; the check allows the measured
+# full-lock circle (+5 %) on that side: left 1 / 0.925 = 1.08, right 1 / 0.75 = 1.33.
+KMAX_SIDE = None       # (left, right) optimizer limits
+CURV_LIMIT_SIDE = None  # (left, right) check limits
 BODY_LON = (-0.31, 0.0, 0.29)
 BODY_LAT = (-0.15, 0.0, 0.15)
 
@@ -130,11 +135,17 @@ def check(xy, dist, org, res, clearance, need, lim):
     body = np.array([(u, w) for u in BODY_LON for w in BODY_LAT])
     pts = p[:, None] + t[:, None] * body[None, :, 0, None] + nn[:, None] * body[None, :, 1, None]
     body_clr = float(at(pts).min())
-    kmax = float(np.abs(curvature_smooth(p, span=0.5)).max())
+    kc = curvature_smooth(p, span=0.5)
+    kmax = float(np.abs(kc).max())
     tol = res / 2
-    ok = clr >= need - tol and body_clr >= need - 0.15 - tol and kmax <= CURV_LIMIT * 1.05
+    if CURV_LIMIT_SIDE is None:
+        curv_ok = kmax <= CURV_LIMIT * 1.05
+    else:                                              # + = left turn (counter-clockwise)
+        curv_ok = kc.max() <= CURV_LIMIT_SIDE[0] * 1.05 and -kc.min() <= CURV_LIMIT_SIDE[1] * 1.05
+    ok = clr >= need - tol and body_clr >= need - 0.15 - tol and curv_ok
     a = (p, lim['v_min'], lim['v_max'], lim['a_lat'], lim['a_acc'], lim['a_brake'])
     return dict(feasible=bool(ok), clearance_m=clr, clearance_needed=need, body_clearance_m=body_clr, max_curv=kmax,
+                max_curv_left=float(max(kc.max(), 0.0)), max_curv_right=float(max(-kc.min(), 0.0)),
                 length_m=float(np.sum(np.linalg.norm(np.roll(p, -1, 0) - p, axis=1))),
                 lap_s_combined=float(lap_time(p, speed(*a, combined=True))),
                 lap_s_independent=float(lap_time(p, speed(*a, combined=False)))), p
@@ -154,7 +165,11 @@ def solve(ref, dist, org, res, clearance, lim, smooth, kmax, rounds=8, step=0.1,
         ij[:, 0] = np.clip(ij[:, 0], 0, W - 1)
         ij[:, 1] = np.clip(ij[:, 1], 0, H - 1)
         return dist[ij[:, 1], ij[:, 0]].reshape(sub, -1).min(0)
-    veh = dict(W_total=0.0, v_max=lim['v_max'], v_min=lim['v_min'], tau_ax=0.03, tau_ay=0.03, kappa_max=kmax)
+    veh = dict(W_total=0.0, v_max=lim['v_max'], v_min=lim['v_min'], tau_ax=0.03, tau_ay=0.03)
+    if isinstance(kmax, tuple):
+        veh.update(kappa_max=max(kmax), kappa_max_left=kmax[0], kappa_max_right=kmax[1])
+    else:
+        veh['kappa_max'] = kmax
     ggv = ggv_table(lim)
     opts = {'ipopt.max_iter': 3000, 'ipopt.max_cpu_time': 120.0, 'ipopt.print_level': 0, 'print_time': 0}
     good = None                                       # last solved (sol, line) of this reference
@@ -208,7 +223,11 @@ def optimize_track(path, clearance, lim, log=print):
     lap_len = float(np.sum(np.linalg.norm(np.roll(ref[:, :2], -1, 0) - ref[:, :2], axis=1)))
     step = 0.1 if lap_len < 150.0 else 0.25         # mesh [m]: 0.1 on the race-size courses, 0.25 on the 260-550 m ones
     out['mesh_m'] = step
-    for smooth, kmax in ((0.02, KMAX), (0.05, KMAX), (0.02, max(KMAX, KMAX_FALLBACK))):   # (KMAX: --kmax)
+    if KMAX_SIDE is not None:       # per side: the fallback adds 0.05 on each side (still inside the check limits)
+        tries = ((0.02, KMAX_SIDE), (0.05, KMAX_SIDE), (0.02, (KMAX_SIDE[0] + 0.05, KMAX_SIDE[1] + 0.05)))
+    else:
+        tries = ((0.02, KMAX), (0.05, KMAX), (0.02, max(KMAX, KMAX_FALLBACK)))
+    for smooth, kmax in tries:   # (KMAX: --kmax)
         # coarse maps (8 cm cells on the big tracks): aim one cell further from the walls than the check needs,
         # the line between the solver's nodes otherwise ends one cell short of the clearance
         target = need + res if res > 0.06 else need
@@ -233,7 +252,11 @@ def optimize_track(path, clearance, lim, log=print):
 
 def run_one(job):
     path, clearance, lim, outdir, recenter, kmax = job
-    globals()['KMAX'] = kmax                         # spawned worker: module setting from --kmax
+    if isinstance(kmax, tuple):                      # (kmax_left, kmax_right, check_left, check_right)
+        globals()['KMAX_SIDE'] = kmax[:2]
+        globals()['CURV_LIMIT_SIDE'] = kmax[2:]
+    else:
+        globals()['KMAX'] = kmax                     # spawned worker: module setting from --kmax
     msgs = []
     log = lambda s: msgs.append(s)   # noqa: E731
     try:
@@ -278,12 +301,17 @@ def main():
     ap.add_argument('--v_max', type=float, default=LIMITS['v_max'])
     ap.add_argument('--workers', type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument('--kmax', type=float, default=KMAX, help='[1/m] path curvature limit of the optimizer')
+    ap.add_argument('--kmax_left', type=float, default=None, help='[1/m] per side (with --kmax_right), 12/04: 1.05 (R 0.95 m)')
+    ap.add_argument('--kmax_right', type=float, default=None, help='[1/m] 12/04: 1.30 (as KMAX)')
+    ap.add_argument('--check_left', type=float, default=1.08, help='[1/m] check limit left (measured full-lock circle)')
+    ap.add_argument('--check_right', type=float, default=CURV_LIMIT, help='[1/m] check limit right (sim / car agree on the right)')
     ap.add_argument('--recenter', action='store_true', help='also replace the centerline by the re-centred taut reference')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     lim = dict(LIMITS, a_lat=a.a_lat, a_acc=a.a_acc, a_brake=a.a_brake, v_max=a.v_max)
-    jobs = [(t, a.clearance, lim, a.out, a.recenter, a.kmax) for t in a.tracks]
-    rep = dict(limits=lim, clearance=a.clearance, kmax=a.kmax, tracks=[])
+    km = (a.kmax_left, a.kmax_right, a.check_left, a.check_right) if a.kmax_left is not None else a.kmax
+    jobs = [(t, a.clearance, lim, a.out, a.recenter, km) for t in a.tracks]
+    rep = dict(limits=lim, clearance=a.clearance, kmax=km, tracks=[])
     os.environ.setdefault('OMP_NUM_THREADS', '1')
     with mp.get_context('spawn').Pool(min(a.workers, len(jobs))) as pool:
         for r, msgs in pool.imap_unordered(run_one, jobs):
