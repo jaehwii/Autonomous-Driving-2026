@@ -22,9 +22,9 @@ agent_node:
     # 12/02: battery-checker alarms on straights (any battery) and VESC fault 4 at accel -> brake switches come with
     # sudden speed-command steps (current jumps to ~30 A). Slew limit [m/s per s], 0 = off (same in the simulator).
     # 12/04 (run_1204_1723): RMA steps the command twice as hard as p39 -> 7x fault 4 at drive->brake switches. RMA was
-    # trained with 6 / 10. User: 6 / 6, then 6 / 4 (1731: 2 faults left, at ~3.4 m/s per s decel).
+    # trained with 6 / 10. User: 6 / 6 (1731: 2 faults left); 6 / 4 braked too late (1741) -> back to 6 / 6.
     speed_slew_up: 6.0
-    speed_slew_down: 4.0
+    speed_slew_down: 6.0
     # 12/03: particle-filter localization (utils/localizer_pf.py, after ForzaETH SynPF). Replay of the 12/02 logs with this
     # node: run 2156 99 % valid (car live 70 %, old icp offline 88 %), run 2054 93 % (icp 76 %, longest loss 16 s -> 2.7 s).
     # Back to the old one: loc_method icp
