@@ -1,0 +1,16 @@
+family                                n    mlts  mlts_c mlts_cc    wien  stored   finishes eval/worst (chosen | stored)
+maps_gen                            122      54      18      12       6      32   359/348 | 345/350
+maps_hall                           152     146       2       0       3       1   446/425 | 439/381
+maps_open_test/big                   22       9       4       1       3       5   65/66 | 60/65
+maps_open_train                      30      11       5       2       5       7   84/78 | 75/79
+maps_real                             8       7       1       0       0       0   24/18 | 18/18
+maps_real/Qualify1202_variants       80      70      10       0       0       0   201/0 | 11/0
+maps_short                          106      85       8       4       9       0   318/316 | 301/297
+maps_style_1203/c2025/eval           16      16       0       0       0       0   48/48 | 48/48
+maps_style_1203/c2025/train          64      64       0       0       0       0   192/192 | 192/192
+maps_style_1203/q1202/eval           12      12       0       0       0       0   33/33 | 30/27
+maps_style_1203/q1202/train          48      46       1       0       0       1   144/138 | 141/121
+maps_style_1203/qual/eval            28      27       1       0       0       0   82/82 | 81/68
+maps_style_1203/qual/train          112     112       0       0       0       0   336/328 | 333/303
+total 800 {'stored': 46, 'mlts': 659, 'mlts_cc': 19, 'mlts_c': 50, 'wien': 26}
+MLTS chosen: mean -2.56 % 2-lap time vs stored (median -2.23 %)

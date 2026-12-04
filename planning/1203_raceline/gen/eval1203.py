@@ -12,7 +12,7 @@ import os
 import sys
 
 SRC = os.path.expanduser('~/projects/raceline_ext/wt1201/src/f1tenth')
-os.environ['F1_TASK_CONFIG'] = 'configs/task/f1tenth_preview_1203.yaml'
+os.environ['F1_TASK_CONFIG'] = os.environ.get('GATE_CONFIG', 'configs/task/f1tenth_preview_1203.yaml')
 START = os.environ.get('GATE_START', 'center')
 FAMS = ('maps_gen', 'maps_open_train', 'maps_open_test/big', 'maps_short', 'maps_hall', 'maps_real',
         'maps_real/Qualify1202_variants', 'maps_style_1203/q1202/train', 'maps_style_1203/q1202/eval',
