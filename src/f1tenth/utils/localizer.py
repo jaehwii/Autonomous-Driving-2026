@@ -493,9 +493,22 @@ class CarPreview:
 
     def features(self, ranges, angles, odom, speed_cap=None, stamp=None):
         '''-> (preview features, base_link pose or None, valid, info). stamp: scan time [s] (particle filter timing)'''
+        pose, valid, info = self.loc_step(ranges, angles, odom, stamp)
+        return self.features_from_pose(pose, valid, info, speed_cap)
+
+    def loc_step(self, ranges, angles, odom, stamp=None):
+        '''the localization alone -> (pose, valid, info); agent_node can run it in its own thread (loc_async)'''
         if hasattr(self.loc, 'stamp'):
             self.loc.stamp = stamp
-        pose, valid, info = self.loc.step(ranges, angles, odom)
+        return self.loc.step(ranges, angles, odom)
+
+    @staticmethod
+    def propagate(pose, odom_then, odom_now):
+        '''a pose localized at odom_then, moved on by the wheel odometry to odom_now'''
+        return compose(np.asarray(pose, float), relative(np.asarray(odom_then, float), np.asarray(odom_now, float)))
+
+    def features_from_pose(self, pose, valid, info, speed_cap=None):
+        '''preview features for a pose (from loc_step, possibly moved on with propagate)'''
         self.n += 1
         self.n_valid += int(bool(valid))
         if pose is None:

@@ -121,6 +121,12 @@ class AgentNode(Node):
     # (particle filter after ForzaETH SynPF + ICP refinement). Offline on the 12/02 logs: pf 93-99 % valid vs icp 76-89 %
     self.declare_parameter('loc_method', 'icp')
     self.declare_parameter('pf_particles', 1500)
+    # (12/05) localization in its own thread: the policy runs at every scan (40 Hz, as in the simulator) with the
+    # newest pose moved on to this scan by the wheel odometry. Inline (False) the particle filter (~41 ms on the
+    # Jetson) runs before the policy and the node skips scans: 23-26 policy commands per second on 12/03-12/04
+    # (12/02 icp 36, simulator 40). loc_max_age [s]: an older pose counts as not valid.
+    self.declare_parameter('loc_async', False)
+    self.declare_parameter('loc_max_age', 0.25)
     # localization lost longer than this [s] -> speed 0 (brake, the model keeps steering) until it is valid again.
     # The 11/25 preview model drives poorly on LiDAR alone (IL 13 r3, whole run without localization: 9 % of the
     # eval tracks at cap 8, 53 % of the short courses). <= 0: keep driving
@@ -300,6 +306,11 @@ class AgentNode(Node):
       self.get_logger().info(f'[preview] course {course}, map {map_dir} ({len(self.carpv.loc.pts)} wall cells, '
                              f'{time.monotonic() - t0:.1f} s); the start pose is searched at the first scan')
       self.loc_pub = self.create_publisher(PoseStamped, 'loc_pose', 10)
+      self.loc_async = bool(self.get_parameter('loc_async').value)
+      self.loc_max_age = float(self.get_parameter('loc_max_age').value)
+      self.loc_lock = threading.Lock()        # carpv.loc: one user at a time (worker / start search)
+      self.loc_job, self.loc_result, self.loc_thread = None, None, None
+      self.loc_cv = threading.Condition()
       # RViz "2D Pose Estimate" (or tools/loc_gui.py on a PC without ROS): search the start pose again, near this pose
       self.pose_hint = None
       self.create_subscription(PoseWithCovarianceStamped, 'initialpose', self.onInitialPose, 10)
@@ -592,10 +603,14 @@ class AgentNode(Node):
     '''background start search (see trackPreview); sets carpv.started when the pose is found'''
     t0 = time.monotonic()
     try:
-      if self.carpv.hyps and hint is None:
-        ok, msg = self.carpv.track_hyps(ranges, angles, odom)      # ambiguous start: follow the candidates (cheap)
-      else:
-        ok, msg = self.carpv.start(ranges, angles, odom, hint=hint)
+      with self.loc_lock:
+        if self.carpv.hyps and hint is None:
+          ok, msg = self.carpv.track_hyps(ranges, angles, odom)      # ambiguous start: follow the candidates (cheap)
+        else:
+          ok, msg = self.carpv.start(ranges, angles, odom, hint=hint)
+        if ok:
+          with self.loc_cv:
+            self.loc_job, self.loc_result = None, None              # no pose from before this start
     except Exception as e:                # noqa: BLE001 (never kill the node from this thread)
       ok, msg = False, f'localization: start search failed: {e!r}'
     dt = time.monotonic() - t0
@@ -640,8 +655,16 @@ class AgentNode(Node):
     cap = self.speed_limit if self.speed_limit > 0 else None
     st_ = scan_msg.header.stamp
     stamp = float(st_) if isinstance(st_, (int, float)) else st_.sec + 1e-9 * st_.nanosec
-    feat, pose, valid, info = self.carpv.features(ranges, angles, self.odom_pose, cap, stamp=stamp)
-    dt = time.monotonic() - t0
+    if getattr(self, 'loc_async', False):
+      res = self.locAsync(ranges, angles, stamp)
+      if res is None:
+        return None                  # first pose after a start not computed yet (one scan)
+      pose, valid, info, dt = res
+      feat, pose, valid, info = self.carpv.features_from_pose(pose, valid, info, cap)
+    else:
+      with self.loc_lock:
+        feat, pose, valid, info = self.carpv.features(ranges, angles, self.odom_pose, cap, stamp=stamp)
+      dt = time.monotonic() - t0
     if info.get('switched'):
       self.get_logger().warn(f"[preview] {info['switched']}")
     if pose is not None:
@@ -676,6 +699,49 @@ class AgentNode(Node):
       self.get_logger().info(f'[preview] valid {self.carpv.n_valid / max(self.carpv.n, 1) * 100:.1f}% of {self.carpv.n} scans, '
                              f'e_y {feat[0]:+.2f} m, step {dt * 1e3:.1f} ms')
     return feat
+
+  def locAsync(self, ranges, angles, stamp):
+    '''
+      loc_async: hand this scan to the localization thread (it takes the newest scan whenever it is free) and use
+      its newest pose, moved on by the wheel odometry from that scan to this one -> (pose, valid, info, step time)
+    '''
+    with self.loc_cv:
+      self.loc_job = (ranges.copy(), angles, tuple(self.odom_pose), stamp)
+      self.loc_cv.notify()
+      res = self.loc_result
+    if self.loc_thread is None or not self.loc_thread.is_alive():
+      self.loc_thread = threading.Thread(target=self.locWorker, daemon=True)
+      self.loc_thread.start()
+    if res is None:
+      return None
+    pose, valid, info, odom_then, stamp_then, step_dt = res
+    info = dict(info)
+    age = stamp - stamp_then
+    info['age'] = age
+    if pose is None:
+      return None, False, info, step_dt
+    pose = self.carpv.propagate(pose, odom_then, self.odom_pose)
+    return pose, bool(valid) and age <= self.loc_max_age, info, step_dt
+
+  def locWorker(self):
+    '''localization thread: newest scan only (older waiting scans are dropped), one step at a time'''
+    while True:                          # daemon thread: ends with the node
+      with self.loc_cv:
+        while self.loc_job is None:
+          self.loc_cv.wait(0.5)
+        ranges, angles, odom, stamp = self.loc_job
+        self.loc_job = None
+      t0 = time.monotonic()
+      try:
+        with self.loc_lock:              # stored under the lock: a start search in between clears it, never a stale one
+          if not self.carpv.started:
+            continue
+          pose, valid, info = self.carpv.loc_step(ranges, angles, odom, stamp)
+          with self.loc_cv:
+            self.loc_result = (None if pose is None else np.array(pose, float), valid, info, odom, stamp,
+                               time.monotonic() - t0)
+      except Exception as e:             # noqa: BLE001 (never kill the node from this thread)
+        self.get_logger().error(f'[preview] localization step failed: {e!r}', throttle_duration_sec=2.0)
 
   def getObs(self, raw_scan: np.ndarray, speed=None, preview=None):
     '''
