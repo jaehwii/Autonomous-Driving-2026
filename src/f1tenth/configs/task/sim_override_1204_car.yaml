@@ -11,6 +11,12 @@
 #   policy commands 23-26 per second with the inline particle filter (40 in the sim) -> action_hold_prob 0.3
 #     (a skipped step keeps the previous command, no history entry). With agent_node loc_async (branch
 #     claude/1205-loc-async) the car runs every scan: lower this to ~0.05 for a model meant for that.
+#   steering calibration in the model (12/05): steer_cmd_gain left / right 1.0 / 1.0. The 12/04 car ran the 1203
+#     models' 0.866 (left) undone by agent yaml steer_gain_left 1.155 (net 1.000 / 1.012); a model trained with this
+#     override needs steer_gain_left 1.0 on the car. The wheel-lock ranges above already hold the left/right asymmetry.
+#   the preview's speed plan at the car's accel 4.3 / brake 4.5 (was 4.0 / 3.7): new trainings, not to resume one
+steer_cmd_gain_left: 1.0
+steer_cmd_gain_right: 1.0
 # More open-space rehearsal; known practice already completes consistently.
 # Sampling and localization noise only; observation/action definitions stay fixed.
 training_mix:
@@ -20,6 +26,13 @@ training_mix:
   open: 0.10
   real: 0.05
 track_preview:
+  plan:                       # (12/05) race-line speed plan shown in the preview, at the 12/04 car's accel / brake
+    grip: 7.3575              # [m/s^2] mu 0.75 x g (unchanged)
+    grip_share: 0.8154943934760449
+    a_acc: 4.3                # was 4.0 (= sim2real.a_max_nominal)
+    a_brake: 4.5              # was 3.7 (= sim2real.a_brake_nominal)
+    v_min: 0.5
+    v_max: 8.0
   noise:
     xy_std: 0.05
     yaw_std_deg: 1.0

@@ -335,7 +335,13 @@ def get_args():
 
 
 OVERRIDABLE = {'sim2real': None, 'training_mix': None, 'speed_limit': {'range', 'uncapped_prob', 'nominal'},
-               'track_preview': {'noise'}}     # only localization noise may change within the preview config
+               'track_preview': {'noise', 'plan'},
+               # (12/05) scalars. steer_cmd_gain_*: the car's servo command per policy wheel angle (agent_node only, the
+               # simulator never reads them): a new model can carry the car's current calibration
+               'steer_cmd_gain_left': 'scalar', 'steer_cmd_gain_right': 'scalar'}
+# localization noise and (12/05) the race-line speed plan (track_preview.plan: grip / accel / brake of the plan the
+# preview shows; the car computes the same plan from the model's config). The plan changes the meaning of the
+# preview speed features slightly: fine-tuning adapts, but use it for new trainings, not to resume one.
 
 
 def merge_sim_override(il_task, override, save_dir):
@@ -361,6 +367,10 @@ def merge_sim_override(il_task, override, save_dir):
             if any(not np.isfinite(value) or value < 0 for value in shares) or abs(sum(shares)-1.) > 1e-6:
                 raise ValueError('training_mix override must be finite, nonnegative and sum to one')
         allowed = OVERRIDABLE[k]
+        if allowed == 'scalar':
+            print(f'[sim_override] {k}: {cfg.get(k)} -> {v}')
+            cfg[k] = v
+            continue
         for kk, vv in v.items():
             if allowed is not None and kk not in allowed:
                 raise ValueError(f'--sim_override: {k}.{kk} cannot be changed (allowed: {sorted(allowed)})')
