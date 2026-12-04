@@ -11,7 +11,7 @@
 
     # servo value (0 to 1) =  steering_angle_to_servo_gain * steering angle (radians) + steering_angle_to_servo_offset
     steering_angle_to_servo_gain: 1.0 #-0.82
-    steering_angle_to_servo_offset: 0.567   # 11/24: straight test + test 1 (6 runs) fit; still drifted right at 0.563 (was 0.558)
+    steering_angle_to_servo_offset: 0.595   # 12/04: straight test trim +0.0278 drove straight (run_1204_1458); was 0.567 (11/24)
 
     port: /dev/sensors/vesc
     duty_cycle_min: 0.0
