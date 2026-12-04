@@ -11,7 +11,7 @@
 
     # servo value (0 to 1) =  steering_angle_to_servo_gain * steering angle (radians) + steering_angle_to_servo_offset
     steering_angle_to_servo_gain: 1.0 #-0.82
-    steering_angle_to_servo_offset: 0.5   # 12/04: servo link shortened (more left lock) -> straight test again from 0.5 (was 0.595 with the old link)
+    steering_angle_to_servo_offset: 0.323   # 12/04: short servo link, straight test last trim -0.177 from 0.5 (run_1204_1539, not converged)
 
     port: /dev/sensors/vesc
     duty_cycle_min: 0.0

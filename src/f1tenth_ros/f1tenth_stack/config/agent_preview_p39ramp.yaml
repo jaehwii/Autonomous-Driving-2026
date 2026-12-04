@@ -1,4 +1,4 @@
-# 12/04: p39 + particle filter, per-lap speed ramp 3.0 -> +0.5 per lap -> 8.0 (MODEL=preview_p39ramp). 12/03: 4.0 -> 6.0 run_1203_1651, 5.5 -> 8.0 run_1203_1708.
+# 12/04: p39 + particle filter, per-lap speed ramp 4.0 -> +0.5 per lap -> 8.0 (MODEL=preview_p39ramp). 12/03: 4.0 -> 6.0 run_1203_1651, 5.5 -> 8.0 run_1203_1708.
 # Same as agent_preview_p39.yaml otherwise.
 # 12/02 car candidate (1st: PPO 39 u60, grippy floor (cornering >= ~7 m/s^2)). MODEL=preview_p39 tools/drive_session.sh
 # Trained 12/01-02 on min-lap-time race lines (tools/mintime_raceline.py): use a course file whose race line came
@@ -22,7 +22,7 @@ agent_node:
     scan_topic: scan
     drive_topic: drive
     odom_topic: odom
-    speed_limit: 3.0
+    speed_limit: 4.0
     speed_min: 0.0
     steer_gain_left: 1.0
     steer_gain_right: 1.0
@@ -52,7 +52,7 @@ agent_node:
     fallback_speed_limit: 4.0
     lost_switch: 0.3
     # 11/26 limit test: cap 4.0 -> +0.5 every 15 s of driving -> 8.0 (speed_limit above is then ignored; 0 = off)
-    speed_ramp_start: 3.0    # 12/04: 3.0 -> 8.0 after the VESC re-tune (12/03 17:50)
+    speed_ramp_start: 4.0    # 12/04: 4.0 -> 8.0 after the VESC re-tune (12/03 17:50)
     speed_ramp_step: 0.5
     speed_ramp_every: 15.0
     speed_ramp_max: 8.0      # 12/03: p39 commands ~cap - 0.4 on the longest straight (replay: cap 6 -> 5.6, cap 7 -> 6.5)
