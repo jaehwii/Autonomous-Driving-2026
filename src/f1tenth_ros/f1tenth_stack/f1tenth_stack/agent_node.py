@@ -8,7 +8,7 @@ sim_path = 'src/f1tenth'
 sys.path.append(sim_path)
 from utils.vectorize import RunningMeanStd
 from utils.observation import get_obs_config, make_observation, ActionHistory, get_kick_config, apply_start_kick, \
-    apply_speed_slew, get_slew_config
+    apply_speed_slew, get_slew_config, apply_speed_jerk
 
 import rclpy
 import rclpy.duration
@@ -129,6 +129,9 @@ class AgentNode(Node):
     # limit (battery-checker alarm on straights with any battery, fault 4 at accel -> brake). Same as utils/env.py.
     self.declare_parameter('speed_slew_up', 0.0)
     self.declare_parameter('speed_slew_down', 0.0)
+    # (12/04) speed command jerk limit [m/s^3], 0 = off: the command's rate changes smoothly, so drive -> brake
+    # switches ramp the motor current through zero (VESC fault 4 came at those switches). 40 -> +6 to -6 in 0.3 s
+    self.declare_parameter('speed_jerk', 0.0)
     # localization lost longer than lost_switch [s] -> a LiDAR-only model drives instead (fallback_name / _algo_idx, at
     # most fallback_speed_limit) while the localization keeps searching; back to this model once the pose is valid again.
     # Set -> lost_stop is not used. '' = no fallback (lost_stop applies). 11/26: PPO 12 u190 drove 143 m clean at cap 4
@@ -253,7 +256,10 @@ class AgentNode(Node):
     # start kick from the model's config (same as the sim); models without it (up to IL run 8) get none
     self.kick_cfg = get_kick_config(self.args)
     self.slew_cfg = get_slew_config({k: self.get_parameter(k).value for k in ('speed_slew_up', 'speed_slew_down')})
-    self.prev_speed_cmd, self.prev_cmd_time = None, None
+    self.prev_speed_cmd, self.prev_cmd_time, self.prev_speed_rate = None, None, 0.0
+    self.speed_jerk = float(self.get_parameter('speed_jerk').value)
+    if self.speed_jerk > 0:
+      self.get_logger().info(f'[slew] speed command jerk limited to {self.speed_jerk:.0f} m/s^3')
     if self.slew_cfg is not None:
       self.get_logger().info(f'[slew] speed command limited to +{self.slew_cfg[0]:.1f} / -{self.slew_cfg[1]:.1f} m/s per s')
     if self.kick_cfg:
@@ -479,7 +485,8 @@ class AgentNode(Node):
     st_ = scan_msg.header.stamp                   # scan time (ROS stamp on the car, a float in tools/agent_replay.py)
     now_t = float(st_) if isinstance(st_, (int, float)) else st_.sec + 1e-9 * st_.nanosec
     dt = min(max(now_t - self.prev_cmd_time, 0.005), 0.1) if self.prev_cmd_time is not None else 0.025
-    action[1] = apply_speed_slew(action[1], self.prev_speed_cmd, self.slew_cfg, dt)
+    action[1], self.prev_speed_rate = apply_speed_jerk(action[1], self.prev_speed_cmd, self.prev_speed_rate,
+                                                       self.slew_cfg, self.speed_jerk, dt)
     self.prev_speed_cmd, self.prev_cmd_time = float(action[1]), now_t
     # starting from rest: the VESC can't start the motor with a small command (same as utils/env.py)
     action[1] = apply_start_kick(action[1], self.odom_speed, self.kick_cfg)

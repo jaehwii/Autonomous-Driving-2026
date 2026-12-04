@@ -25,6 +25,9 @@ agent_node:
     # trained with 6 / 10. User: 6 / 6 (1731: 2 faults left); 6 / 4 braked too late (1741) -> back to 6 / 6.
     speed_slew_up: 6.0
     speed_slew_down: 6.0
+    # 12/04: braking-side jerk limit [m/s^3] (utils/observation.py apply_speed_jerk): braking builds up from 0 to -6 m/s per s
+    # in ~0.15 s instead of jumping from +6 to -6 (fault 4 at drive -> brake). Acceleration untouched. 0 = off
+    speed_jerk: 40.0
     # 12/03: particle-filter localization (utils/localizer_pf.py, after ForzaETH SynPF). Replay of the 12/02 logs with this
     # node: run 2156 99 % valid (car live 70 %, old icp offline 88 %), run 2054 93 % (icp 76 %, longest loss 16 s -> 2.7 s).
     # Back to the old one: loc_method icp

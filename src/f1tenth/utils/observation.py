@@ -97,6 +97,25 @@ def apply_speed_slew(cmd_speed, prev_cmd, slew, dt):
     return cmd_speed
 
 
+def apply_speed_jerk(cmd_speed, prev_cmd, prev_rate, slew, jerk, dt):
+    """
+        (12/04, car) braking-side jerk limit: the braking rate of the speed command [m/s per s] builds up by at most
+        jerk * dt per step (jerk [m/s^3]), starting from 0. A drive -> brake switch then ramps the motor current from
+        ~0 into braking instead of jumping from +up to -down at once (VESC fault 4 came at those switches,
+        run_1204_1723 / 1731). Acceleration is not touched: rising commands and the end of an acceleration (rate
+        dropping to 0) pass as with the plain slew limit. Returns (speed, rate).
+        jerk <= 0 or no previous command: the plain slew limit.
+    """
+    out = apply_speed_slew(cmd_speed, prev_cmd, slew, dt)
+    if prev_cmd is None:
+        return out, 0.0
+    rate = (out - prev_cmd) / dt
+    if jerk is not None and jerk > 0 and rate < 0:
+        rate = max(rate, min(prev_rate, 0.0) - jerk * dt)      # braking builds up at <= jerk
+        out = prev_cmd + rate * dt
+    return out, rate
+
+
 def get_obs_config(args):
     '''Lidar + speed + action history + speed limit settings; checks that args.obs_dim matches them.'''
     cfg = {'lidar': get_lidar_config(args), 'speed': get_speed_config(args), 'history': get_history_config(args),
