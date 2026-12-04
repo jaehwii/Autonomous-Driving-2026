@@ -11,7 +11,7 @@ agent_node:
     scan_topic: scan
     drive_topic: drive
     odom_topic: odom
-    speed_limit: 6.0
+    speed_limit: 8.0
     speed_min: 0.0
     steer_gain_left: 1.155   # full servo range on the left (0.5 x 0.866 x 1.155 = 0.5 -> servo 1.0 at offset 0.5)
     steer_gain_right: 1.0
@@ -25,7 +25,7 @@ agent_node:
     # trained with 6 / 10. 6 / 6 (1731: 2 faults), 6 / 4 braked too late (1741), 6 / 6 + jerk 40: 0 faults (1838) ->
     # 6 / 10 + jerk 40 (decel was capped by the slew, not the VESC).
     speed_slew_up: 6.0
-    speed_slew_down: 4.0     # 12/04: faults per minute by decel limit: 6 (+jerk 40) 0-0.9, 9-10 1.6-3.5 (runs 1731-1934); 8: 2.0 / min (1940); 7: 1 in 39 s (1947); 6: 2 faults in 135 s (2001); 4 for a long run (user)
+    speed_slew_down: 6.0     # 12/04: faults per minute by decel limit: 6 (+jerk 40) 0-0.9, 9-10 1.6-3.5 (runs 1731-1934); 8: 2.0 / min (1940); 7: 1 in 39 s (1947); 6: 2 faults in 135 s (2001); 4 for a long run (2023: 1 fault in 207 s); back to 6 (user, 22:59)
     # 12/04: braking-side jerk limit [m/s^3] (utils/observation.py apply_speed_jerk): braking builds up from 0 to -6 m/s per s
     # in ~0.15 s instead of jumping from +6 to -6 (fault 4 at drive -> brake). Acceleration untouched. 0 = off
     speed_jerk: 40.0
@@ -46,7 +46,7 @@ agent_node:
     fallback_speed_limit: 4.0
     lost_switch: 0.3
     # 11/26 limit test: cap 4.0 -> +0.5 every 15 s of driving -> 8.0 (speed_limit above is then ignored; 0 = off)
-    speed_ramp_start: 6.0    # 12/04: 6.0 -> +1.0 per lap -> 8.0
+    speed_ramp_start: 0.0    # 12/04 22:59: ramp off, fixed cap 8.0 (user); was 6.0 -> +1.0 per lap -> 8.0
     speed_ramp_step: 1.0
     speed_ramp_every: 15.0
     speed_ramp_max: 8.0      # 12/03: p39 commands ~cap - 0.4 on the longest straight (replay: cap 6 -> 5.6, cap 7 -> 6.5)
