@@ -104,6 +104,12 @@ class AgentNode(Node):
     # the policy still sees the steering it asked for.
     self.declare_parameter('steer_gain_left', 1.0)
     self.declare_parameter('steer_gain_right', 1.0)
+    # (12/04) per-side steering map, applied after the gains and the clip: "in:out,in:out,..." in servo-command units
+    # (magnitudes, increasing), linear in between, identity beyond the table ends. Makes the real turn per command
+    # match the old link when the linkage is not linear (e.g. "0.2:0.3,0.3:0.38"). '' = off. The history keeps the
+    # unmapped command (what the policy asked for).
+    self.declare_parameter('steer_map_left', '')
+    self.declare_parameter('steer_map_right', '')
     # servo calibration, to clip steering to what the servo can reach (relative to ~/ros2_ws like sim_path)
     self.declare_parameter('vesc_config', 'src/f1tenth_ros/f1tenth_stack/config/vesc.yaml')
     # plan B (MAP_TOOL.md): models with the track-preview input need the course and its map (tools/map_session.sh)
@@ -161,6 +167,14 @@ class AgentNode(Node):
     self.speed_min = float(self.get_parameter('speed_min').value)
     self.gain_left = float(self.get_parameter('steer_gain_left').value)
     self.gain_right = float(self.get_parameter('steer_gain_right').value)
+    def parse_map(txt):
+      pts = sorted((float(a), float(b)) for a, b in (kv.split(':') for kv in txt.replace(' ', '').split(',') if kv))
+      return (np.r_[0.0, [a for a, _ in pts]], np.r_[0.0, [b for _, b in pts]]) if pts else None
+    self.steer_map = (parse_map(self.get_parameter('steer_map_left').value),
+                      parse_map(self.get_parameter('steer_map_right').value))
+    for side, m in zip(('left', 'right'), self.steer_map):
+      if m is not None:
+        self.get_logger().warn(f'[drive] STEER MAP {side}: ' + ', '.join(f'{a:.3f}->{b:.3f}' for a, b in zip(*m)))
     if (self.gain_left, self.gain_right) != (1.0, 1.0):
       self.get_logger().warn(f'[drive] STEER GAIN on: left x{self.gain_left:.2f}, right x{self.gain_right:.2f}')
     self.ramp = None
@@ -448,6 +462,12 @@ class AgentNode(Node):
     # (the left end is short of the policy's range with offset 0.558)
     side_gain = self.gain_left if action[0] > 0 else self.gain_right
     action[0] = np.clip(action[0] * side_gain, self.steer_min, self.steer_max)
+    steer_unmapped = float(action[0])
+    smap = self.steer_map[0] if action[0] > 0 else self.steer_map[1]
+    if smap is not None:
+      mag = abs(action[0])
+      out = np.interp(mag, smap[0], smap[1]) if mag <= smap[0][-1] else mag - smap[0][-1] + smap[1][-1]
+      action[0] = np.clip(np.sign(action[0]) * out, self.steer_min, self.steer_max)
     action[1] = unnormalize_speed(action[1], pol.args.min_speed, pol.args.max_speed)
     if cap > 0:
       # cap after unnormalizing, so the model's output mapping stays as trained
@@ -474,7 +494,7 @@ class AgentNode(Node):
     # remember what was actually sent (after the steering clip and speed cap), normalized like the policy output
     if teleop_active:
       return                    # not executed: the history stays empty until the keyboard lets go
-    self.pushHistories(action[0] / side_gain, action[1])
+    self.pushHistories(steer_unmapped / side_gain, action[1])
 
   def resetHistories(self):
     self.history.reset()
