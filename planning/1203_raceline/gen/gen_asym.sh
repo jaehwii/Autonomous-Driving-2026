@@ -10,8 +10,17 @@ S=~/projects/Autonomous-Driving-2026-codex-training/src/f1tenth/installation_120
 G=~/projects/raceline_ext/gen1203
 O=$G/sets/$SET; L=$G/logs_$SET; mkdir -p $L
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-run() {  # dir clearance files...
+run() {  # dir clearance files...   (resume: files that already have an MLTS line in the set are skipped)
   d=$1; cl=$2; shift 2; mkdir -p $O/$d; name=${d//\//_}_$cl
+  set -- $(~/venv/mlts/bin/python -c "
+import numpy as np,os,sys
+for f in sys.argv[1:]:
+    o='$O/$d/'+os.path.basename(f)
+    try: ok=str(np.load(o,allow_pickle=True)['raceline_source'])=='mlts_1203'
+    except Exception: ok=False
+    if not ok: print(f)" "$@")
+  [ $# -eq 0 ] && { echo "== $d clearance $cl: all done before"; return; }
+  [ -f $L/$name.log ] && mv $L/$name.log $L/$name.log.$(date +%H%M%S)
   echo "== $d clearance $cl n $# $(date +%T)"
   ~/venv/mlts/bin/python tools/mlts_raceline.py "$@" --out $O/$d --clearance $cl --kmax_left 1.11 --kmax_right 1.05 --check_left 1.18 --check_right 1.10 --a_acc 4.3 --a_brake 4.5 --workers 10 > $L/$name.log 2>&1
   cp $O/$d/report.json $L/$name.report.json; rm -f $O/$d/report.json; tail -1 $L/$name.log
