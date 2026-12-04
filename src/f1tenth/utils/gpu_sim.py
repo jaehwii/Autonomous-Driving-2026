@@ -566,6 +566,11 @@ class GpuF1Env:
         # speed_jerk) and skipped control steps: on the car the policy runs only when the localization is done with a
         # scan (23-26 of 40 per second on 12/03-12/04); a skipped step keeps the previous command and pushes no history
         self.speed_jerk = float(self.s2r.get('speed_jerk', 0.0) or 0.0)
+        # (12/05) share of training episodes that start on the race line 1.5-6 m before a tight corner (R < 1.25 m),
+        # already moving at approach_speed x the plan speed there: more practice where the lap time is lost
+        self.approach_p = float(self.s2r.get('approach_start_prob', 0.0) or 0.0) if mode == 'train' else 0.0
+        self.approach_speed = tuple(float(x) for x in self.s2r.get('approach_speed', (0.6, 1.0)))
+        self._approach = None
         self.hold_prob = float(self.s2r.get('action_hold_prob', 0.0) or 0.0) if mode == 'train' else \
             float(self.s2r.get('action_hold_prob_eval', 0.0) or 0.0)
         self.sl_cfg = dict(args.get('speed_limit', None) or {})
@@ -744,6 +749,7 @@ class GpuF1Env:
         self.line = self.bank.pv if self.preview_cfg['enabled'] else self.bank.ln
         self.fam_tracks = fam_tracks
         self.fam_p = [None] * len(self.family_names)
+        self._approach = None
 
     # ------------------------------------------------------------------ track sampling
     def set_track_weights(self, weights, default=1.0):
@@ -872,6 +878,25 @@ class GpuF1Env:
         # f110_env.reset: state from the pose, then one step with a zero action
         st = torch.zeros(n, 7, dtype=F64, device=dev)
         st[:, 0], st[:, 1], st[:, 4] = pose[:, 0], pose[:, 1], pose[:, 2]
+        v0 = torch.zeros(n, dtype=F64, device=dev)
+        if poses is None and getattr(self, '_start_v', None) is not None and self._start_v.numel() == n:
+            v0 = torch.minimum(self._start_v, self.speed_cap[idx])          # (12/05) approach start: moving
+            d0 = torch.clamp(self._start_delta, -self.max_steer, self.max_steer)
+            st[:, 3], st[:, 2], st[:, 5] = v0, torch.where(v0 > 0, d0, torch.zeros_like(d0)), \
+                torch.where(v0 > 0, v0 * torch.tan(d0) / (self.P['lf'] + self.P['lr']), torch.zeros_like(v0))
+            mv = v0 > 0
+            if bool(mv.any()):
+                ii = idx[mv]
+                self.prev_speed_cmd[ii] = v0[mv]
+                self.has_prev_speed[ii] = True
+                self.speed_q[ii] = v0[mv][:, None]
+                self.steer_q[ii] = st[mv, 2][:, None]
+                self.prev_steer_out[ii] = st[mv, 2]
+                ns = ((v0[mv] - (self.max_speed + self.min_speed) / 2.0) / ((self.max_speed - self.min_speed) / 2.0)).to(F32)
+                if self.H_hist > 0:
+                    self.hist[ii, :, 1] = ns[:, None]
+                self.last_action[ii, 1] = ns.double()
+        self._start_v = None
         self.state[idx] = st
         self.accel[idx] = 0.0
         self.sv[idx] = 0.0
@@ -883,7 +908,7 @@ class GpuF1Env:
             self.max_steps[idx] = self.base_max_episode_steps
         self.a_lim[idx] = a_acc
         zero = torch.zeros(n, dtype=F64, device=dev)
-        scan, coll = self._sim_step(idx, zero, zero)
+        scan, coll = self._sim_step(idx, st[:, 2].clone(), v0)            # (12/05) moving starts keep their speed
         od = self._obs_dict(idx, scan)
         self.collision[idx] = coll
         if self.LAP_BONUS > 0:
@@ -902,9 +927,34 @@ class GpuF1Env:
         obs = self._get_obs(idx, od)
         return obs, self._privileged(idx)
 
+    APPROACH_K, APPROACH_AHEAD = 0.8, (1.5, 6.0)      # [1/m], [m]
+
+    def _approach_table(self):
+        '''per track: preview-line indices 1.5-6 m before a point with |k| > APPROACH_K (CSR: start, count, flat)'''
+        pv = self.bank.pv
+        starts, counts, flat = [], [], []
+        for t in range(int(pv['n'].numel())):
+            n_t = int(pv['n'][t])
+            k = pv['k'][t, :n_t].abs().cpu().numpy()
+            ds = float(pv['ds'][t])
+            a, b = int(round(self.APPROACH_AHEAD[0] / ds)), int(round(self.APPROACH_AHEAD[1] / ds))
+            tight = k > self.APPROACH_K
+            ok = np.zeros(n_t, bool)
+            for d in range(a, b + 1):
+                ok |= np.roll(tight, -d)
+            ok &= ~tight
+            ids = np.nonzero(ok)[0]
+            starts.append(len(flat)); counts.append(len(ids)); flat.extend(ids.tolist())
+        dev = self.device
+        self._approach = (torch.as_tensor(starts, dtype=torch.int64, device=dev),
+                          torch.as_tensor(counts, dtype=torch.int64, device=dev),
+                          torch.as_tensor(flat if flat else [0], dtype=torch.int64, device=dev))
+
     def _start_pose(self, tid, modes=None):
         dev = self.device
         n = tid.numel()
+        self._start_v = torch.zeros(n, dtype=F64, device=dev)
+        self._start_delta = torch.zeros(n, dtype=F64, device=dev)
         b = self.bank
         nc = b.n_c[tid]
         i = torch.floor(self._u(n) * nc.to(F64)).to(torch.int64).clamp(max=nc - 1)
@@ -920,6 +970,22 @@ class GpuF1Env:
             else:
                 modes = torch.zeros(n, dtype=torch.int64, device=dev)         # center
         x, y, th = p_i[:, 0].clone(), p_i[:, 1].clone(), yaw.clone()
+        if self.approach_p > 0 and self.preview_cfg['enabled'] and self.mode == 'train':
+            if self._approach is None:
+                self._approach_table()
+            st0, cnt, flat = self._approach
+            m = (self._u(n) < self.approach_p) & (cnt[tid] > 0)
+            if bool(m.any()):
+                k_ = int(m.sum())
+                tm = tid[m]
+                j = flat[st0[tm] + torch.floor(self._u(k_) * cnt[tm].to(F64)).to(torch.int64).clamp(max=cnt[tm] - 1)]
+                pv = self.bank.pv
+                x[m], y[m], th[m] = pv['xy'][tm, j, 0], pv['xy'][tm, j, 1], pv['heading'][tm, j]
+                v = pv['v'][tm, j] * self._u(k_, *self.approach_speed)
+                self._start_v[m] = v
+                self._start_delta[m] = torch.atan(pv['k'][tm, j] * (self.P['lf'] + self.P['lr']))
+                modes = torch.where(m, torch.full_like(m, 3, dtype=torch.int64), modes) if modes is not None else None
+                self._approach_mask = m
         # race line
         m = modes == 1
         if bool(m.any()):

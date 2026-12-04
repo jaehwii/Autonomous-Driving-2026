@@ -11,6 +11,8 @@ Overrides vs RMA9 (results/rma/9/backup/rma_args_adapt.json):
     line_cost 2   (RMA9 10) and bc_start 0.1 (RMA9 0.5): a continued run starts with weak pulls toward the race line
                   and the expert, so RMA9 is not dragged back to the expert's driving in the first ~5 M steps
                   (both decay to 0 within line_cost_decay_updates x n_steps = 120 x 44000 = 5.3 M steps as before)
+    gae 0.98      (RMA9 0.95): longer credit assignment (a hairpin costs time seconds after the braking point)
+    moving starts before tight corners: sim_override approach_start_prob 0.2
     teacher / student checkpoints: results/rma/9/adapt/eval302M.pt (pi and phi of RMA9)
     gpu_envs 16384 (RTX 5060 Ti 8 GB: 32768 is slower), checkpoints / evaluation every 15 M steps
 Environment for the 8 GB GPU / 16 GB PC: F1_MAP_MAX=100 (tracks per family on the GPU), F1_SIM_WORKERS=4,
@@ -24,7 +26,7 @@ OVERRIDES = dict(
     phase='adapt', sim_override='configs/task/sim_override_1204_car.yaml',
     teacher_ckpt='results/rma/9/adapt/eval302M.pt', student_ckpt='results/rma/9/adapt/eval302M.pt',
     il='imitation/17init', init='ppo_s2r/39w60',
-    line_cost=2.0, bc_start=0.1,
+    line_cost=2.0, bc_start=0.1, gae=0.98,
     gpu_envs=16384, eval_every_steps=15e6)
 
 
