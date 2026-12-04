@@ -141,7 +141,12 @@ def all_map_families():
     out (generated _w105, hall block 3 except the 2025 copies, short holdouts, open-space test, style eval splits)"""
     from utils.track_hall import is_holdout as hall_hold
     from utils.track_short import is_holdout as short_hold
-    roots = [os.path.join(HERE, 'installation'), os.path.join(HERE, 'installation_1203')]
+    # (12/05) F1_MAP_ROOTS=dir1:dir2 replaces the two roots (e.g. a track set with the 12/05 race lines); the second
+    # root holds maps_real / maps_style_1203
+    env_roots = [r for r in os.environ.get('F1_MAP_ROOTS', '').split(':') if r]
+    roots = env_roots or [os.path.join(HERE, 'installation'), os.path.join(HERE, 'installation_1203')]
+    if len(roots) != 2:
+        raise ValueError('F1_MAP_ROOTS: two directories (installation-style root, installation_1203-style root)')
     g = lambda pat: sorted(p for r in roots for p in glob.glob(os.path.join(r, pat)))
     fam = dict(
         regular=[p for p in g('maps_gen/*.npz') if IL.HOLDOUT not in os.path.basename(p)],

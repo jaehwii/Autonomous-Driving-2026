@@ -77,7 +77,8 @@ sim2real:
   speed_slew_up: 6.0
   speed_slew_down: 6.0
   speed_jerk: 40.0
-  action_hold_prob: 0.3
+  action_hold_prob: 0.0         # (12/05) car runs agent_node loc_async (policy every scan, as the sim): off. 0.3 = inline PF
+                                #   (train_rma_gpu still pushes phi history on held steps: keep 0 for RMA phases)
 speed_limit:
   range:
   - 4.0
