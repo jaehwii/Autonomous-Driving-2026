@@ -562,6 +562,12 @@ class GpuF1Env:
         self.kick = get_kick_config(args)
         self.s2r = dict(args.get('sim2real', None) or {})
         self.slew = get_slew_config(self.s2r)
+        # (12/05) the car's braking-side jerk limit (utils/observation.apply_speed_jerk on gpu-sim-car, agent yaml
+        # speed_jerk) and skipped control steps: on the car the policy runs only when the localization is done with a
+        # scan (23-26 of 40 per second on 12/03-12/04); a skipped step keeps the previous command and pushes no history
+        self.speed_jerk = float(self.s2r.get('speed_jerk', 0.0) or 0.0)
+        self.hold_prob = float(self.s2r.get('action_hold_prob', 0.0) or 0.0) if mode == 'train' else \
+            float(self.s2r.get('action_hold_prob_eval', 0.0) or 0.0)
         self.sl_cfg = dict(args.get('speed_limit', None) or {})
         self.expert_cfg = dict(args.get('expert_plan', {}) or {})
         self.reward_geometry = dict(args.get('reward_geometry', {}) or {})
@@ -672,6 +678,7 @@ class GpuF1Env:
         self.hist = torch.zeros(N, max(self.H_hist, 1), 2, dtype=F32, device=dev)
         self.last_action, self.prev_cmd = z64(2), z64(2)
         self.prev_speed_cmd, self.has_prev_speed = z64(), zb()
+        self.prev_speed_rate, self.prev_steer_out, self.prev_speed_out = z64(), z64(), z64()
         # episode progress
         self.current_time, self.max_steps = z64(), zi()
         self.s, self.ey, self.yaw_frenet, self.delta_s = z64(), z64(), z64(), z64()
@@ -816,6 +823,9 @@ class GpuF1Env:
         self.last_action[idx] = 0.0
         self.prev_cmd[idx] = 0.0
         self.has_prev_speed[idx] = False
+        self.prev_speed_rate[idx] = 0.0
+        self.prev_steer_out[idx] = 0.0
+        self.prev_speed_out[idx] = 0.0
         # start pose (F1Wrapper._start_pose)
         pose = poses.to(dev, F64) if poses is not None else self._start_pose(tid, start_modes)
         self.progress[idx] = 0.0
@@ -1427,6 +1437,18 @@ class GpuF1Env:
             if up > 0:
                 lim = torch.where(speed > p + up * self.dt, p + up * self.dt, lim)
             speed = torch.where(self.has_prev_speed, lim, speed)
+            if self.speed_jerk > 0:                      # utils/observation.apply_speed_jerk (braking side only)
+                rate = (speed - p) / self.dt
+                lim_rate = torch.minimum(self.prev_speed_rate, torch.zeros_like(rate)) - self.speed_jerk * self.dt
+                braking = self.has_prev_speed & (rate < 0)
+                rate = torch.where(braking, torch.maximum(rate, lim_rate), rate)
+                speed = torch.where(self.has_prev_speed, p + rate * self.dt, speed)
+        # skipped control step (car: the localization still busy): the previous command stays, no history entry
+        hold = (self.has_prev_speed & (torch.rand(N, dtype=F64, device=dev, generator=self.gen) < self.hold_prob)) \
+            if self.hold_prob > 0 else torch.zeros(N, dtype=torch.bool, device=dev)
+        new_rate = torch.where(self.has_prev_speed, (speed - self.prev_speed_cmd) / self.dt, torch.zeros_like(speed))
+        speed = torch.where(hold, self.prev_speed_cmd, speed)
+        self.prev_speed_rate = torch.where(hold, self.prev_speed_rate, new_rate)
         self.prev_speed_cmd = speed.clone()
         self.has_prev_speed[:] = True
         if self.kick is not None:
@@ -1437,13 +1459,16 @@ class GpuF1Env:
         if self.H_hist > 0:
             ns = (speed - (self.max_speed + self.min_speed) / 2.0) / ((self.max_speed - self.min_speed) / 2.0)
             new = torch.clamp(torch.stack([cmd[:, 0].to(F32), ns.to(F32)], 1), -1.0, 1.0)
-            self.hist = torch.cat([new[:, None], self.hist[:, :-1]], 1)
+            pushed = torch.cat([new[:, None], self.hist[:, :-1]], 1)
+            self.hist = torch.where(hold[:, None, None], self.hist, pushed)
         # wheel angle through the linkage model
         x = torch.clamp(cmd[:, 0].abs(), max=1.0)
         left = cmd[:, 0] > 0
         lock = torch.where(left, self.steer_left_max, self.steer_right_max)
         k = torch.where(left, self.scale_l, self.scale_r)
         steer = torch.sign(cmd[:, 0]) * lock * x * (k + (1.0 - k) * x * x)
+        steer = torch.where(hold, self.prev_steer_out, steer)
+        self.prev_steer_out = steer.clone()
         # delays: FIFO of length d (ring buffer: write at pos, read d steps back)
         pos = self.q_pos
         ar = idx
