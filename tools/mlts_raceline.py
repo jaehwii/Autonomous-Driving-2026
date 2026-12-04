@@ -225,8 +225,10 @@ def optimize_track(path, clearance, lim, log=print):
     lap_len = float(np.sum(np.linalg.norm(np.roll(ref[:, :2], -1, 0) - ref[:, :2], axis=1)))
     step = 0.1 if lap_len < 150.0 else 0.25         # mesh [m]: 0.1 on the race-size courses, 0.25 on the 260-550 m ones
     out['mesh_m'] = step
-    if KMAX_SIDE is not None:       # per side: the fallback adds 0.05 on each side (still inside the check limits)
-        tries = ((0.02, KMAX_SIDE), (0.05, KMAX_SIDE), (0.02, (KMAX_SIDE[0] + 0.05, KMAX_SIDE[1] + 0.05)))
+    if KMAX_SIDE is not None:       # per side: the fallback LOWERS kmax by 0.05 on each side (12/05)
+        # (+0.05 gave left R 0.83 m = the car's full lock; with the tighter limit the line hugs the hairpin wall and
+        #  fails the body check, a wider turn passes: Qualify1202_rev 0.30 m ok at 1.11 / 1.05, not at 1.16 / 1.05)
+        tries = ((0.02, KMAX_SIDE), (0.05, KMAX_SIDE), (0.02, (KMAX_SIDE[0] - 0.05, KMAX_SIDE[1] - 0.05)))
     else:
         tries = ((0.02, KMAX), (0.05, KMAX), (0.02, max(KMAX, KMAX_FALLBACK)))
     for smooth, kmax in tries:   # (KMAX: --kmax)
