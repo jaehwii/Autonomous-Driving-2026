@@ -1,0 +1,1562 @@
+'''
+    GPU batched simulator for PPO rollouts (12/03): thousands of environments at once in torch on one GPU.
+
+    It is the same simulator as utils/env.py F1Wrapper(sim_mode='train', obs_noise=True) on top of f1tenth_gym
+    (ST model with saturating tires + RK4, ray-marching LiDAR on the distance transform, TTC + footprint collision,
+    progress along the centerline spline), written again as batched tensor code. Every step follows the CPU order:
+
+        command (cap, slew, start kick, history, linkage, delays, command scale, brake limit)
+        -> physics (speed / steering loops, RK4) -> LiDAR -> TTC collision -> float32 observation dict
+        -> Frenet pose (progress) -> footprint collision -> laps / success / stuck
+        -> observation (LiDAR + speed noise, localization noise, race-line preview) -> reward -> privileged state
+
+    Precision follows the CPU code: physics, LiDAR and geometry in float64 (the distance transform is stored as the
+    exact integer squared cell distance, so LiDAR ranges are bit-identical in the common case), observations float32.
+    Random draws use torch generators, so the random streams differ from the CPU one; the distributions are the same.
+
+    Differences on purpose (all below the CPU code's own tolerance):
+      - progress s: the CPU refines it with Nelder-Mead (xtol 1e-4); here Newton steps on the same spline (exact)
+      - beam angle index: closed form instead of the running sum (differs only when a beam sits within ~1e-10 of a
+        lookup-table boundary)
+    tools/gpu_sim_check.py compares both simulators piece by piece and over whole episodes.
+
+    Only what PPO training uses is here: sim_mode 'train' (and 'eval' = nominal values, for the equivalence check),
+    one car, generated tracks (.npz from utils/track_gen.py), track preview enabled or not.
+'''
+import math
+import os
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+import torch
+
+F64 = torch.float64
+F32 = torch.float32
+
+REWARD_KEYS_ALL = ('forward_reward', 'straight_heading_cost', 'straight_offset_cost', 'collision_cost', 'steer_cost',
+                   'straight_cost', 'time_cost', 'wall_cost', 'lat_cost', 'lat_acc_reward', 'lat_acc_yaw_proxy',
+                   'bay_cost', 'line_cost', 'deficit_cost', 'lap_bonus')
+
+
+# ====================================================================================== per-track tables (CPU)
+def _build_track(job):
+    '''everything the GPU needs about one generated track, built with the CPU classes themselves (numpy)'''
+    path, preview_cfg, line_cfg = job
+    from scipy.ndimage import distance_transform_edt
+    from utils.track_gen import to_track
+    from utils.preview import TrackPreview
+    track = to_track(path)
+    occ = track.occupancy_map
+    d = distance_transform_edt(occ)                       # laser_models.get_dt: resolution * edt(map)
+    edt2 = np.rint(d * d).astype(np.int32)                # exact: d = sqrt(integer)
+    cl = track.centerline.spline                          # CubicSpline2D (scipy periodic CubicSpline inside)
+    sp = cl.spline
+    rl_xy = np.stack([track.raceline.xs, track.raceline.ys], axis=1)
+    out = dict(
+        path=path, name=os.path.basename(path),
+        H=occ.shape[0], W=occ.shape[1], res=float(track.spec.resolution),
+        origin=np.asarray(track.spec.origin, np.float64), edt2=edt2.reshape(-1),
+        knots=np.asarray(sp.x, np.float64), coef=np.ascontiguousarray(np.asarray(sp.c, np.float64).transpose(1, 0, 2)),
+        L=float(cl.s[-1]), points=np.asarray(cl.points, np.float64),
+        cxy=np.stack([track.centerline.xs, track.centerline.ys], axis=1).astype(np.float64),
+        w_left=np.asarray(track.w_left, np.float64), w_right=np.asarray(track.w_right, np.float64),
+        rxy=rl_xy.astype(np.float64), length=float(track.gen_length),
+    )
+    # race-line preview (utils/preview.py TrackPreview: the policy's preview and the reward's line reference)
+    for key, cfg in (('pv', preview_cfg), ('ln', line_cfg)):
+        if cfg is None:
+            continue
+        tp = TrackPreview(np.stack([track.raceline.xs, track.raceline.ys], axis=1), cfg)
+        out[key] = dict(xy=tp.xy, heading=tp.heading, k=tp.k, v=tp.v, ds=tp.ds, n=tp.n, ck=tp.ck, cv=tp.cv)
+    return out
+
+
+def _pad(arrs, fill, dtype, extra_shape=()):
+    n = max(len(a) for a in arrs)
+    out = np.full((len(arrs), n) + tuple(extra_shape), fill, dtype=dtype)
+    for i, a in enumerate(arrs):
+        out[i, :len(a)] = a
+    return out
+
+
+class GpuTrackBank:
+    '''all training tracks on the GPU: distance transforms (flat, int32 squared cell distances), centerline splines,
+    start-pose tables, race-line previews'''
+
+    INTERVAL_STEP = 0.05      # [m] lookup table for the spline interval of an arclength
+
+    def __init__(self, paths, preview_cfg, line_cfg, device, workers=16, verbose=True):
+        self.paths = [os.path.abspath(p) for p in paths]
+        self.names = [os.path.basename(p) for p in self.paths]
+        self.device = device
+        jobs = [(p, preview_cfg, line_cfg) for p in self.paths]
+        if workers > 1 and len(jobs) > 1:
+            import multiprocessing as mp
+            with ProcessPoolExecutor(workers, mp_context=mp.get_context('spawn')) as ex:
+                tr = list(ex.map(_build_track, jobs, chunksize=4))
+        else:
+            tr = [_build_track(j) for j in jobs]
+        T = len(tr)
+        dev = device
+        t64 = lambda a: torch.as_tensor(np.asarray(a), dtype=F64, device=dev)
+        # ---- grids
+        cells = np.array([t['H'] * t['W'] for t in tr], np.int64)
+        off = np.concatenate([[0], np.cumsum(cells)[:-1]])
+        self.edt2 = torch.empty(int(cells.sum()), dtype=torch.int32, device=dev)
+        for t, o in zip(tr, off):
+            self.edt2[o:o + t['H'] * t['W']] = torch.as_tensor(t['edt2'], device=dev)
+        self.g_off = torch.as_tensor(off, dtype=torch.int64, device=dev)
+        self.g_H = torch.as_tensor([t['H'] for t in tr], dtype=torch.int64, device=dev)
+        self.g_W = torch.as_tensor([t['W'] for t in tr], dtype=torch.int64, device=dev)
+        self.g_res = t64([t['res'] for t in tr])
+        org = np.stack([t['origin'] for t in tr])
+        self.g_ox, self.g_oy = t64(org[:, 0]), t64(org[:, 1])
+        self.g_oc, self.g_os = t64(np.cos(org[:, 2])), t64(np.sin(org[:, 2]))
+        # ---- centerline spline (scipy PPoly: c[k] multiplies (s - x_i)^(3-k))
+        self.L = t64([t['L'] for t in tr])
+        self.n_seg = torch.as_tensor([len(t['knots']) - 1 for t in tr], dtype=torch.int64, device=dev)
+        self.knots = t64(_pad([t['knots'] for t in tr], np.inf, np.float64))
+        self.coef = t64(_pad([t['coef'] for t in tr], 0.0, np.float64, (4, 2)))
+        self.points = t64(_pad([t['points'] for t in tr], 1e9, np.float64, (2,)))
+        self.n_pts = torch.as_tensor([len(t['points']) for t in tr], dtype=torch.int64, device=dev)
+        # interval lookup: index of the knot interval at s = j * INTERVAL_STEP (then corrected by comparisons)
+        tabs = []
+        for t in tr:
+            s = np.arange(0.0, t['L'] + 2 * self.INTERVAL_STEP, self.INTERVAL_STEP)
+            tabs.append(np.clip(np.searchsorted(t['knots'], s, side='right') - 1, 0, len(t['knots']) - 2))
+        self.itab = torch.as_tensor(_pad(tabs, 0, np.int64), device=dev)
+        self.itab_n = torch.as_tensor([len(a) for a in tabs], dtype=torch.int64, device=dev)
+        # Nelder-Mead constants (scipy fmin defaults), float64 for the kernel
+        self.nm_consts = torch.as_tensor([self.INTERVAL_STEP, 1 + 0.05, 0.00025, 1e-4, 1e-4], dtype=F64, device=dev)
+        # ---- start pose tables
+        self.cxy = t64(_pad([t['cxy'] for t in tr], 0.0, np.float64, (2,)))
+        self.n_c = torch.as_tensor([len(t['cxy']) for t in tr], dtype=torch.int64, device=dev)
+        self.w_left = t64(_pad([t['w_left'] for t in tr], 0.0, np.float64))
+        self.w_right = t64(_pad([t['w_right'] for t in tr], 0.0, np.float64))
+        self.n_w = torch.as_tensor([len(t['w_left']) for t in tr], dtype=torch.int64, device=dev)
+        self.rxy = t64(_pad([t['rxy'] for t in tr], 1e9, np.float64, (2,)))
+        self.n_r = torch.as_tensor([len(t['rxy']) for t in tr], dtype=torch.int64, device=dev)
+        self.length = np.array([t['length'] for t in tr])
+        # ---- previews
+        self.pv = self._preview([t.get('pv') for t in tr]) if preview_cfg is not None else None
+        self.ln = self._preview([t.get('ln') for t in tr]) if line_cfg is not None else None
+        self.n_tracks = T
+        if verbose:
+            print(f'[gpu_sim] {T} tracks on {dev}: {cells.sum() / 1e6:.0f} M grid cells '
+                  f'({self.edt2.numel() * 4 / 1e9:.1f} GB), max {int(self.n_pts.max())} centerline points', flush=True)
+
+    def _preview(self, pvs):
+        dev = self.device
+        t64 = lambda a: torch.as_tensor(np.asarray(a), dtype=F64, device=dev)
+        return dict(
+            xy=t64(_pad([p['xy'] for p in pvs], 1e9, np.float64, (2,))),
+            heading=t64(_pad([p['heading'] for p in pvs], 0.0, np.float64)),
+            k=t64(_pad([p['k'] for p in pvs], 0.0, np.float64)),
+            v=t64(_pad([p['v'] for p in pvs], 0.0, np.float64)),
+            ds=t64([p['ds'] for p in pvs]),
+            n=torch.as_tensor([p['n'] for p in pvs], dtype=torch.int64, device=dev),
+            ck=torch.as_tensor(np.stack([p['ck'] for p in pvs]), dtype=torch.int64, device=dev),
+            cv=torch.as_tensor(np.stack([p['cv'] for p in pvs]), dtype=torch.int64, device=dev),
+        )
+
+    # ------------------------------------------------------------------ distance transform lookup
+    def dt_lookup(self, tid, x, y):
+        '''laser_models.distance_transform: distance [m] to the nearest obstacle cell; outside the map the CPU code
+        reads dt[-1, -1] (r = c = -1), i.e. the last cell'''
+        H, W, res = self.g_H[tid], self.g_W[tid], self.g_res[tid]
+        xt, yt = x - self.g_ox[tid], y - self.g_oy[tid]
+        xr = xt * self.g_oc[tid] + yt * self.g_os[tid]
+        yr = -xt * self.g_os[tid] + yt * self.g_oc[tid]
+        out = (xr < 0) | (xr >= W * res) | (yr < 0) | (yr >= H * res)
+        c = torch.where(out, W - 1, (xr / res).to(torch.int64))
+        r = torch.where(out, H - 1, (yr / res).to(torch.int64))
+        k = self.edt2[self.g_off[tid] + r * W + c]
+        return res * torch.sqrt(k.to(F64))
+
+    def free_cell(self, tid, x, y):
+        '''utils/env.py footprint_in_wall: the point's cell is inside the grid and free (int() truncates to 0)'''
+        H, W, res = self.g_H[tid], self.g_W[tid], self.g_res[tid]
+        i = torch.trunc((y - self.g_oy[tid]) / res).to(torch.int64)
+        j = torch.trunc((x - self.g_ox[tid]) / res).to(torch.int64)
+        inside = (i >= 0) & (j >= 0) & (i < H) & (j < W)
+        k = self.edt2[self.g_off[tid] + i.clamp(min=0) * W + j.clamp(min=0)].where(inside, torch.zeros_like(i, dtype=torch.int32))
+        return inside & (k > 0)
+
+    # ------------------------------------------------------------------ centerline spline
+    def interval(self, tid, s):
+        '''knot interval of arclength s in [0, L] (scipy PPoly: last interval for s = L)'''
+        j = torch.clamp((s / self.INTERVAL_STEP).to(torch.int64), min=0)
+        j = torch.minimum(j, self.itab_n[tid] - 1)
+        i = self.itab[tid, j]
+        nseg = self.n_seg[tid]
+        for _ in range(3):
+            lo = self.knots[tid, i]
+            hi = self.knots[tid, torch.minimum(i + 1, nseg)]
+            i = torch.where((s < lo) & (i > 0), i - 1, torch.where((s >= hi) & (i < nseg - 1), i + 1, i))
+        return i
+
+    def spline_eval(self, tid, s, deriv=0):
+        '''position (deriv 0) / first / second derivative [N, 2] at s (periodic extrapolation like scipy)'''
+        L = self.L[tid]
+        x0 = self.knots[tid, 0]
+        s = x0 + torch.remainder(s - x0, L)
+        i = self.interval(tid, s)
+        h = s - self.knots[tid, i]
+        c = self.coef[tid, i]                              # [N, 4, 2]
+        h = h[:, None]
+        # scipy _ppoly.evaluate_poly1 order: sum over powers from the constant term, (c * z) * prefactor
+        if deriv == 0:
+            z2 = h * h
+            return ((c[:, 3] + c[:, 2] * h) + c[:, 1] * z2) + c[:, 0] * (z2 * h)
+        if deriv == 1:
+            return (c[:, 2] + (c[:, 1] * h) * 2.0) + (c[:, 0] * (h * h)) * 3.0
+        return (c[:, 1] * 2.0) + (c[:, 0] * h) * 6.0
+
+    def curvature(self, tid, s):
+        d1, d2 = self.spline_eval(tid, s, 1), self.spline_eval(tid, s, 2)
+        return (d2[:, 1] * d1[:, 0] - d2[:, 0] * d1[:, 1]) / ((d1[:, 0] ** 2 + d1[:, 1] ** 2) ** 1.5)
+
+
+# ====================================================================================== LiDAR kernel (Triton)
+try:
+    import triton
+    import triton.language as tl
+    from triton.language.extra import libdevice
+
+    @triton.jit
+    def _march_kernel(out_ptr, x_ptr, y_ptr, th0_ptr, tid_ptr,
+                      g_off_ptr, g_H_ptr, g_W_ptr, g_res_ptr, g_ox_ptr, g_oy_ptr, g_oc_ptr, g_os_ptr, edt2_ptr,
+                      sin_ptr, cos_ptr, const_ptr, n_beams, BLOCK: tl.constexpr):
+        '''laser_models.get_scan / trace_ray: one lane per beam, sphere tracing on the distance transform'''
+        e = tl.program_id(0)
+        b = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
+        inc = tl.load(const_ptr + 0)          # float64 constants (Python floats would arrive as float32)
+        td = tl.load(const_ptr + 1)
+        eps = tl.load(const_ptr + 2)
+        max_range = tl.load(const_ptr + 3)
+        m = b < n_beams
+        t = tl.load(tid_ptr + e)
+        off = tl.load(g_off_ptr + t)
+        H = tl.load(g_H_ptr + t)
+        W = tl.load(g_W_ptr + t)
+        res = tl.load(g_res_ptr + t)
+        ox = tl.load(g_ox_ptr + t)
+        oy = tl.load(g_oy_ptr + t)
+        oc = tl.load(g_oc_ptr + t)
+        osn = tl.load(g_os_ptr + t)
+        wres = W.to(tl.float64) * res
+        hres = H.to(tl.float64) * res
+        th = tl.load(th0_ptr + e) + b.to(tl.float64) * inc
+        th = libdevice.fmod(th, td)
+        ti = tl.minimum(th.to(tl.int64), 1999)
+        s = tl.load(sin_ptr + ti, mask=m, other=0.0)
+        c = tl.load(cos_ptr + ti, mask=m, other=0.0)
+        x = tl.load(x_ptr + e) + tl.zeros([BLOCK], dtype=tl.float64)
+        y = tl.load(y_ptr + e) + tl.zeros([BLOCK], dtype=tl.float64)
+        # distance_transform(x, y)
+        xt = x - ox
+        yt = y - oy
+        xr = xt * oc + yt * osn
+        yr = -xt * osn + yt * oc
+        out = (xr < 0) | (xr >= wres) | (yr < 0) | (yr >= hres)
+        cc = tl.where(out, W - 1, libdevice.div_rn(xr, res).to(tl.int64))
+        rr = tl.where(out, H - 1, libdevice.div_rn(yr, res).to(tl.int64))
+        k = tl.load(edt2_ptr + off + rr * W + cc, mask=m, other=0)
+        dist = res * libdevice.sqrt_rn(k.to(tl.float64))
+        total = dist
+        act = m & (dist > eps) & (total <= max_range)
+        while tl.max(act.to(tl.int32), axis=0) > 0:
+            nx = x + dist * c
+            ny = y + dist * s
+            xt = nx - ox
+            yt = ny - oy
+            xr = xt * oc + yt * osn
+            yr = -xt * osn + yt * oc
+            out = (xr < 0) | (xr >= wres) | (yr < 0) | (yr >= hres)
+            cc = tl.where(out, W - 1, libdevice.div_rn(xr, res).to(tl.int64))
+            rr = tl.where(out, H - 1, libdevice.div_rn(yr, res).to(tl.int64))
+            k = tl.load(edt2_ptr + off + rr * W + cc, mask=act, other=0)
+            nd = res * libdevice.sqrt_rn(k.to(tl.float64))
+            x = tl.where(act, nx, x)
+            y = tl.where(act, ny, y)
+            dist = tl.where(act, nd, dist)
+            total = tl.where(act, total + nd, total)
+            act = act & (dist > eps) & (total <= max_range)
+        total = tl.minimum(total, max_range)
+        tl.store(out_ptr + e * n_beams + b, total, mask=m)
+
+    @triton.jit
+    def _nearest_kernel(out_ptr, px_ptr, py_ptr, tid_ptr, pts_ptr, n_ptr, maxn, SEG: tl.constexpr, BLOCK: tl.constexpr):
+        '''per env: SEG=1 nearest polyline segment (nearest_point_on_trajectory over n-1 segments),
+        SEG=0 nearest point (cKDTree query); first minimum on ties'''
+        e = tl.program_id(0)
+        t = tl.load(tid_ptr + e)
+        n = tl.load(n_ptr + t)
+        if SEG:
+            n = n - 1
+        px = tl.load(px_ptr + e)
+        py = tl.load(py_ptr + e)
+        base = t * maxn * 2
+        lane = tl.arange(0, BLOCK)
+        best_d = tl.full([BLOCK], float('inf'), tl.float64)
+        best_j = tl.full([BLOCK], 2147483647, tl.int64)
+        for c0 in range(0, n, BLOCK):
+            j = c0 + lane
+            m = j < n
+            ax = tl.load(pts_ptr + base + j * 2, mask=m, other=0.0)
+            ay = tl.load(pts_ptr + base + j * 2 + 1, mask=m, other=0.0)
+            if SEG:
+                bx = tl.load(pts_ptr + base + j * 2 + 2, mask=m, other=0.0)
+                by = tl.load(pts_ptr + base + j * 2 + 3, mask=m, other=0.0)
+                dx = bx - ax
+                dy = by - ay
+                l2 = dx * dx + dy * dy
+                qx = px - ax
+                qy = py - ay
+                tt = (qx * dx + qy * dy) / l2
+                tt = tl.minimum(tl.maximum(tt, 0.0), 1.0)
+                ex = qx - tt * dx
+                ey = qy - tt * dy
+                d = tl.sqrt(ex * ex + ey * ey)
+            else:
+                d = (ax - px) * (ax - px) + (ay - py) * (ay - py)
+            d = tl.where(m, d, float('inf'))
+            better = d < best_d
+            best_d = tl.where(better, d, best_d)
+            best_j = tl.where(better, j.to(tl.int64), best_j)
+        dmin = tl.min(best_d, axis=0)
+        jmin = tl.min(tl.where(best_d == dmin, best_j, 2147483647), axis=0)
+        tl.store(out_ptr + e, jmin)
+
+    @triton.jit
+    def _spline_xy(s, t, knots_ptr, coef_ptr, itab_ptr, itabn, nseg, period, istep, maxk, maxs, maxtab, m):
+        '''scipy CubicSpline (PPoly, periodic extrapolation) position at s, evaluated in scipy's order'''
+        x0 = tl.load(knots_ptr + t * maxk, mask=m, other=0.0)
+        r = libdevice.fmod(s - x0, period)
+        r = tl.where((r != 0) & (r < 0), r + period, r)          # numpy %: sign of the divisor
+        xv = x0 + r
+        j = libdevice.div_rn(xv, istep).to(tl.int64)
+        j = tl.minimum(tl.maximum(j, 0), itabn - 1)
+        i = tl.load(itab_ptr + t * maxtab + j, mask=m, other=0)
+        for _ in tl.static_range(3):
+            lo = tl.load(knots_ptr + t * maxk + i, mask=m, other=0.0)
+            hi = tl.load(knots_ptr + t * maxk + tl.minimum(i + 1, nseg), mask=m, other=0.0)
+            i = tl.where((xv < lo) & (i > 0), i - 1, tl.where((xv >= hi) & (i < nseg - 1), i + 1, i))
+        h = xv - tl.load(knots_ptr + t * maxk + i, mask=m, other=0.0)
+        cb = coef_ptr + (t * maxs + i) * 8
+        z2 = h * h
+        z3 = z2 * h
+        X = tl.load(cb + 6, mask=m, other=0.0) + tl.load(cb + 4, mask=m, other=0.0) * h
+        X = X + tl.load(cb + 2, mask=m, other=0.0) * z2
+        X = X + tl.load(cb + 0, mask=m, other=0.0) * z3
+        Y = tl.load(cb + 7, mask=m, other=0.0) + tl.load(cb + 5, mask=m, other=0.0) * h
+        Y = Y + tl.load(cb + 3, mask=m, other=0.0) * z2
+        Y = Y + tl.load(cb + 1, mask=m, other=0.0) * z3
+        return X, Y
+
+    @triton.jit
+    def _spline_dist(s, px, py, t, knots_ptr, coef_ptr, itab_ptr, itabn, nseg, period, istep, maxk, maxs, maxtab, m):
+        X, Y = _spline_xy(s, t, knots_ptr, coef_ptr, itab_ptr, itabn, nseg, period, istep, maxk, maxs, maxtab, m)
+        return libdevice.sqrt_rn((px - X) * (px - X) + (py - Y) * (py - Y))
+
+    @triton.jit(do_not_specialize=['n'])
+    def _nm_kernel(s_out, f_out, s0_ptr, px_ptr, py_ptr, tid_ptr, knots_ptr, coef_ptr, itab_ptr, itabn_ptr, nseg_ptr,
+                   L_ptr, const_ptr, n, maxk, maxs, maxtab, BLOCK: tl.constexpr):
+        '''scipy.optimize.fmin (Nelder-Mead, 1-D, xtol = ftol = 1e-4, maxiter = maxfun = 200) of the distance to the
+        centerline spline from s0, per env (CubicSpline2D.calc_arclength)'''
+        e = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        m = e < n
+        t = tl.load(tid_ptr + e, mask=m, other=0)
+        px = tl.load(px_ptr + e, mask=m, other=0.0)
+        py = tl.load(py_ptr + e, mask=m, other=0.0)
+        x0 = tl.load(s0_ptr + e, mask=m, other=0.0)
+        itabn = tl.load(itabn_ptr + t, mask=m, other=1)
+        nseg = tl.load(nseg_ptr + t, mask=m, other=1)
+        period = tl.load(L_ptr + t, mask=m, other=1.0)
+        istep = tl.load(const_ptr + 0)
+        nonz = tl.load(const_ptr + 1)               # 1 + nonzdelt
+        zdelt = tl.load(const_ptr + 2)
+        xtol = tl.load(const_ptr + 3)
+        ftol = tl.load(const_ptr + 4)
+        sim0 = x0
+        sim1 = tl.where(x0 != 0, nonz * x0, zdelt)
+        f0 = _spline_dist(sim0, px, py, t, knots_ptr, coef_ptr, itab_ptr, itabn, nseg, period, istep, maxk, maxs, maxtab, m)
+        f1 = _spline_dist(sim1, px, py, t, knots_ptr, coef_ptr, itab_ptr, itabn, nseg, period, istep, maxk, maxs, maxtab, m)
+        sw = f1 < f0
+        a, fa = tl.where(sw, sim1, sim0), tl.where(sw, f1, f0)
+        sim1, f1 = tl.where(sw, sim0, sim1), tl.where(sw, f0, f1)
+        sim0, f0 = a, fa
+        ncalls = tl.full([BLOCK], 2, tl.int32)
+        it = tl.full([BLOCK], 1, tl.int32)
+        conv = (tl.abs(sim1 - sim0) <= xtol) & (tl.abs(f0 - f1) <= ftol)
+        act = m & ~conv
+        while tl.max(act.to(tl.int32), axis=0) > 0:
+            xbar = sim0
+            xr = 2.0 * xbar - 1.0 * sim1
+            fxr = _spline_dist(xr, px, py, t, knots_ptr, coef_ptr, itab_ptr, itabn, nseg, period, istep, maxk, maxs, maxtab, act)
+            ncalls = ncalls + act.to(tl.int32)
+            A = fxr < f0
+            C = fxr < f1
+            x2 = tl.where(A, 3.0 * xbar - 2.0 * sim1, tl.where(C, 1.5 * xbar - 0.5 * sim1, 0.5 * xbar + 0.5 * sim1))
+            ok2 = act & (ncalls < 200)                                    # else _MaxFuncCallError: nothing changes
+            f2 = _spline_dist(x2, px, py, t, knots_ptr, coef_ptr, itab_ptr, itabn, nseg, period, istep, maxk, maxs, maxtab, ok2)
+            ncalls = ncalls + ok2.to(tl.int32)
+            # expansion / reflection
+            nA1 = tl.where(f2 < fxr, x2, xr)
+            nfA = tl.where(f2 < fxr, f2, fxr)
+            # contraction (outside if fxr < f1, else inside)
+            acc = tl.where(C, f2 <= fxr, f2 < f1)
+            shrink = ok2 & ~A & ~acc
+            new1 = tl.where(A, nA1, tl.where(acc, x2, sim1))
+            newf = tl.where(A, nfA, tl.where(acc, f2, f1))
+            sim1 = tl.where(ok2, new1, sim1)
+            f1 = tl.where(ok2, newf, f1)
+            # shrink: sim1 moves first, its value is computed if a call is left
+            ss = sim0 + 0.5 * (sim1 - sim0)
+            sim1 = tl.where(shrink, ss, sim1)
+            ok3 = shrink & (ncalls < 200)
+            fs = _spline_dist(ss, px, py, t, knots_ptr, coef_ptr, itab_ptr, itabn, nseg, period, istep, maxk, maxs, maxtab, ok3)
+            f1 = tl.where(ok3, fs, f1)
+            ncalls = ncalls + ok3.to(tl.int32)
+            done_ok = ok2 & (~shrink | ok3)
+            it = it + done_ok.to(tl.int32)
+            # sort (argsort is stable for two values)
+            sw = act & (f1 < f0)
+            a, fa = tl.where(sw, sim1, sim0), tl.where(sw, f1, f0)
+            sim1, f1 = tl.where(sw, sim0, sim1), tl.where(sw, f0, f1)
+            sim0, f0 = a, fa
+            conv = (tl.abs(sim1 - sim0) <= xtol) & (tl.abs(f0 - f1) <= ftol)
+            act = act & (ncalls < 200) & (it < 200) & ~conv
+        tl.store(s_out + e, sim0, mask=m)
+        tl.store(f_out + e, tl.minimum(f0, f1), mask=m)
+    HAVE_TRITON = True
+except Exception:          # no triton (CPU-only torch): the torch version below is used
+    HAVE_TRITON = False
+
+
+# ====================================================================================== nearest-point helpers
+def _chunks_by_size(n_per_env, chunk):
+    '''env indices sorted by their track's point count, in chunks (little padding per chunk)'''
+    order = torch.argsort(n_per_env)
+    return [order[i:i + chunk] for i in range(0, order.numel(), chunk)]
+
+
+def _use_kernel(t):
+    return HAVE_TRITON and t.device.type == 'cuda'
+
+
+def nearest_segment(points, n_pts, tid, px, py, chunk=2048):
+    '''track/utils.nearest_point_on_trajectory on every env: (segment index, t) of the nearest point on the polyline
+    points[tid, :n_pts] (n_pts - 1 segments); with the GPU kernel t is not computed (None)'''
+    N = px.numel()
+    if _use_kernel(px) and N > 0:
+        out = torch.empty(N, dtype=torch.int64, device=px.device)
+        _nearest_kernel[(N,)](out, px.contiguous(), py.contiguous(), tid.contiguous(), points, n_pts, points.shape[1],
+                              SEG=1, BLOCK=256, enable_fp_fusion=False)
+        return out, None
+    seg = torch.zeros(N, dtype=torch.int64, device=px.device)
+    tt = torch.zeros(N, dtype=F64, device=px.device)
+    nseg_env = n_pts[tid] - 1
+    for idx in _chunks_by_size(nseg_env, chunk):
+        m = int(nseg_env[idx].max())
+        P = points[tid[idx], :m + 1]                        # [n, m+1, 2]
+        a, d = P[:, :-1], P[:, 1:] - P[:, :-1]
+        l2 = d[..., 0] ** 2 + d[..., 1] ** 2
+        qx, qy = px[idx, None] - a[..., 0], py[idx, None] - a[..., 1]
+        t = (qx * d[..., 0] + qy * d[..., 1]) / l2
+        t = t.clamp(0.0, 1.0)
+        ex, ey = qx - t * d[..., 0], qy - t * d[..., 1]
+        dist = torch.sqrt(ex * ex + ey * ey)
+        valid = torch.arange(m, device=px.device)[None, :] < nseg_env[idx, None]
+        dist = torch.where(valid, dist, torch.full_like(dist, float('inf')))
+        k = torch.argmin(dist, dim=1)
+        seg[idx] = k
+        tt[idx] = t.gather(1, k[:, None])[:, 0]
+    return seg, tt
+
+
+def nearest_point(xy, n, tid, px, py, chunk=2048):
+    '''index of the nearest point of xy[tid, :n] (cKDTree query) for every env'''
+    N = px.numel()
+    if _use_kernel(px) and N > 0:
+        out = torch.empty(N, dtype=torch.int64, device=px.device)
+        _nearest_kernel[(N,)](out, px.contiguous(), py.contiguous(), tid.contiguous(), xy, n, xy.shape[1],
+                              SEG=0, BLOCK=256, enable_fp_fusion=False)
+        return out
+    out = torch.zeros(N, dtype=torch.int64, device=px.device)
+    n_env = n[tid]
+    for idx in _chunks_by_size(n_env, chunk):
+        m = int(n_env[idx].max())
+        P = xy[tid[idx], :m]
+        d2 = (P[..., 0] - px[idx, None]) ** 2 + (P[..., 1] - py[idx, None]) ** 2
+        valid = torch.arange(m, device=px.device)[None, :] < n_env[idx, None]
+        d2 = torch.where(valid, d2, torch.full_like(d2, float('inf')))
+        out[idx] = torch.argmin(d2, dim=1)
+    return out
+
+
+def py_floordiv(a, b):
+    '''Python float a // b (CPython float_divmod), used by f110_env's step-limit check'''
+    mod = torch.fmod(a, b)
+    div = (a - mod) / b
+    fl = torch.floor(div)
+    return torch.where(div - fl > 0.5, fl + 1.0, fl)
+
+
+# ====================================================================================== the batched environment
+class GpuF1Env:
+    '''
+        n_envs environments of F1Wrapper(sim_mode='train', obs_noise=True) + f1tenth_gym on one device.
+
+        args:         task args (train_il_s2r.get_args([]): task yaml + dynamic.yaml)
+        families:     {family name: [track paths]} (training_mix families, or {'all': paths})
+        env_family:   [n_envs] family index per env (order of `families`), like the per-family PPO workers
+        reward:       {'PROGRESS_COEFF': .., ...} (train_ppo_s2r.env_config without the track keys)
+        mode:         'train' (sim2real ranges, noise) or 'eval' (nominal values; obs_noise=False for an exact check)
+    '''
+
+    # the same class constants as utils/env.py F1Wrapper (rewards default to 0 there; env_config sets them)
+    PROGRESS_COEFF, COLLISION_COST, STEER_RATE_COST, TIME_COST = 10.0, 10.0, 0.0, 0.0
+    WALL_COST, WALL_MARGIN, LAT_COST, LAT_GRIP_SHARE = 0.0, 0.30, 0.0, 0.8
+    LAP_BONUS, LAP_BONUS_REF_SCALE, LAP_BONUS_SKIP_FIRST, LAP_BONUS_SIGNED = 0.0, 1.0, False, False
+    STRAIGHT_STEER_COST, STRAIGHT_EMA_TIME, STRAIGHT_BACK, STRAIGHT_ENTRY_RESET, STRAIGHT_CURV = 0.0, 0.5, 0.0, False, 0.05
+    BAY_COST, BAY_MARGIN, LINE_COST, LINE_MARGIN, LINE_CAP = 0.0, 0.10, 0.0, 0.20, 0.5
+    SPEED_DEFICIT_COST, SPEED_DEFICIT_SHARE, STRAIGHT_V_REF = 0.0, 0.85, 0.0
+    STRAIGHT_HEADING_COST, STRAIGHT_OFFSET_COST, LAT_ACC_MODE = 0.0, 0.0, 'yaw_proxy'
+    STUCK_TIME, STUCK_DIST, BACKWARD_DIST = 0.0, 0.5, 2.0
+    HARD_PROB, HARD_FRAC = 0.0, 0.4
+    WORST_END = {'steer_delay': 1, 'speed_delay': 1, 'a_max': 0, 'a_brake': 0, 'mu_scale': 0, 'noise_scale': 1,
+                 'speed_gain': 0, 'csf_scale': 0, 'speed_cmd_scale': 1,
+                 'steer_scale_left': 0, 'steer_scale_right': 0, 'steer_left_max': 0, 'steer_right_max': 0}
+    START_MAX_HEADING, START_MAX_OFFSET = 0.15, 0.5
+    TRAIN_START_MIX = (('center', 0.25), ('raceline', 0.25), ('random', 0.5))
+    PRIV_DIM = 15
+    MAX_DELAY = 16            # steering / speed delay ring buffers [steps]
+
+    # LiDAR (f1tenth_gym ScanSimulator2D defaults used by RaceCar: 1080 beams, fov 4.7)
+    NUM_BEAMS, FOV, THETA_DIS, EPS, MAX_RANGE = 1080, 4.7, 2000, 0.0001, 30.0
+    TTC_THRESH = 0.005
+
+    def __init__(self, args, families, env_family, n_envs, device, reward=None, mode='train', obs_noise=True,
+                 seed=0, bank=None, workers=16, lidar_chunk=1 << 22):
+        from utils.observation import get_obs_config, get_kick_config, get_slew_config
+        from utils.preview import get_preview_config
+        self.device = dev = torch.device(device)
+        self.N = N = int(n_envs)
+        self.mode, self.obs_noise = mode, bool(obs_noise)
+        self.gen = torch.Generator(device=dev)
+        self.gen.manual_seed(int(seed))
+        self.lidar_chunk = int(lidar_chunk)
+        for k, v in (reward or {}).items():
+            setattr(self, k, v)
+        if args.get('model', 'st') != 'st' or args.get('integrator', 'rk4') != 'rk4':
+            raise ValueError('gpu_sim: only the ST model with RK4 (configs/task/dynamic.yaml)')
+        if list(args.control_input) != ['speed', 'steering_angle']:
+            raise ValueError('gpu_sim: only control_input [speed, steering_angle]')
+        # ---- config (as F1Wrapper.__init__)
+        self.dt = float(args.timestep)
+        self.max_speed, self.min_speed, self.max_steer = float(args.max_speed), float(args.min_speed), float(args.max_steer)
+        self.laps = int(args.get('laps', 1))
+        self.obs_dim = int(args.obs_dim)
+        self.obs_cfg = get_obs_config(args)
+        self.kick = get_kick_config(args)
+        self.s2r = dict(args.get('sim2real', None) or {})
+        self.slew = get_slew_config(self.s2r)
+        self.sl_cfg = dict(args.get('speed_limit', None) or {})
+        self.expert_cfg = dict(args.get('expert_plan', {}) or {})
+        self.reward_geometry = dict(args.get('reward_geometry', {}) or {})
+        self.preview_cfg = self.obs_cfg['preview']
+        self.base_max_episode_steps = int(args.max_episode_steps)
+        if not self.s2r.get('generated_tracks', False) and mode != 'eval':
+            raise ValueError('gpu_sim: needs sim2real.generated_tracks')
+        p = dict(mu=float(args.mu), C_Sf=float(args.C_Sf), C_Sr=float(args.C_Sr), lf=float(args.length_f),
+                 lr=float(args.length_r), h=float(args.h), m=float(args.m), I=float(args.I), s_min=float(args.s_min),
+                 s_max=float(args.s_max), sv_min=float(args.sv_min), sv_max=float(args.sv_max),
+                 v_switch=float(args.v_switch), a_max=float(args.a_max), v_min=float(args.v_min), v_max=float(args.v_max),
+                 width=float(args.width), length=float(args.length), lidar_pos_offset=float(args.lidar_pos_offset),
+                 front_overhang=args.get('front_overhang', None))
+        self.P = p
+        # ---- tracks
+        self.family_names = list(families)
+        paths = []
+        self.fam_tracks = []
+        for name in self.family_names:
+            ids = []
+            for q in families[name]:
+                q = os.path.abspath(q)
+                if q not in paths:
+                    paths.append(q)
+                ids.append(paths.index(q))
+            self.fam_tracks.append(torch.as_tensor(ids, dtype=torch.int64, device=dev))
+        line_cfg = None
+        if not self.preview_cfg['enabled']:
+            line_cfg = get_preview_config({'track_preview': {'enabled': True}})    # F1Wrapper._line_ref without a preview
+        self.bank = bank if bank is not None else GpuTrackBank(paths, self.preview_cfg if self.preview_cfg['enabled'] else None,
+                                                               line_cfg, dev, workers=workers)
+        if bank is not None and bank.paths != paths:
+            raise ValueError('gpu_sim: the given track bank has other tracks')
+        self.line = self.bank.pv if self.preview_cfg['enabled'] else self.bank.ln
+        self.env_family = torch.as_tensor(env_family, dtype=torch.int64, device=dev)
+        self.fam_p = [None] * len(self.family_names)      # sampling probabilities per family (None = uniform)
+        # ---- LiDAR constants (RaceCar.__init__ / ScanSimulator2D.__init__)
+        nb, fov = self.NUM_BEAMS, self.FOV
+        inc = fov / (nb - 1)
+        self.theta_index_increment = self.THETA_DIS * inc / (2.0 * np.pi)
+        theta_arr = np.linspace(0.0, 2 * np.pi, num=self.THETA_DIS)
+        self.sines = torch.as_tensor(np.sin(theta_arr), dtype=F64, device=dev)
+        self.cosines_tab = torch.as_tensor(np.cos(theta_arr), dtype=F64, device=dev)
+        scan_angles, cosines, side = np.zeros(nb), np.zeros(nb), np.zeros(nb)
+        dist_sides = p['width'] / 2.0
+        front = (p['lf'] + p['front_overhang']) if p['front_overhang'] is not None else p['length'] / 2.0 + (p['lf'] - p['lr']) / 2.0
+        dist_fr = front - p['lidar_pos_offset']
+        dist_re = (p['length'] - front) + p['lidar_pos_offset']
+        for i in range(nb):
+            angle = -fov / 2.0 + i * inc
+            scan_angles[i] = angle
+            cosines[i] = np.cos(angle)
+            if angle > 0:
+                if angle < np.pi / 2:
+                    side[i] = min(dist_sides / np.sin(angle), dist_fr / np.cos(angle))
+                else:
+                    side[i] = min(dist_sides / np.cos(angle - np.pi / 2.0), dist_re / np.sin(angle - np.pi / 2.0))
+            else:
+                if angle > -np.pi / 2:
+                    side[i] = min(dist_sides / np.sin(-angle), dist_fr / np.cos(-angle))
+                else:
+                    side[i] = min(dist_sides / np.cos(-angle - np.pi / 2), dist_re / np.sin(-angle - np.pi / 2))
+        self.ttc_cos = torch.as_tensor(cosines, dtype=F64, device=dev)
+        self.ttc_side = torch.as_tensor(side, dtype=F64, device=dev)
+        self.beam_i = torch.arange(nb, dtype=F64, device=dev)
+        self.lidar_consts = torch.as_tensor([self.theta_index_increment, float(self.THETA_DIS), self.EPS, self.MAX_RANGE],
+                                            dtype=F64, device=dev)
+        # LiDAR bins (utils/lidar.py process_scan)
+        lc = self.obs_cfg['lidar']
+        if lc['pooling'] != 'min':
+            raise ValueError('gpu_sim: only lidar.pooling min')
+        edges = lc['edges'] if lc['edges'] is not None else np.linspace(0, 1080, lc['num_beams'] + 1).astype(int)
+        self.bin_of_beam = torch.as_tensor(np.repeat(np.arange(len(edges) - 1), np.diff(edges)), device=dev)
+        self.n_bins = len(edges) - 1
+        # footprint points (utils/env.py footprint_in_wall)
+        fr = p['lf'] + float(p.get('front_overhang') or 0.10)
+        rr = p['length'] - fr
+        hw = p['width'] / 2.0
+        pts = [(u, v) for u in (fr, 0.0, -rr) for v in (-hw, hw)] + [(fr, 0.0), (-rr, 0.0)]
+        self.fp_u = torch.as_tensor([q[0] for q in pts], dtype=F64, device=dev)
+        self.fp_v = torch.as_tensor([q[1] for q in pts], dtype=F64, device=dev)
+        self.H_hist = self.obs_cfg['history']['length']
+        self._alloc()
+
+    # ------------------------------------------------------------------ state
+    def _alloc(self):
+        N, dev = self.N, self.device
+        z64 = lambda *s: torch.zeros((N,) + s, dtype=F64, device=dev)
+        zb = lambda: torch.zeros(N, dtype=torch.bool, device=dev)
+        zi = lambda: torch.zeros(N, dtype=torch.int64, device=dev)
+        self.tid = zi()
+        self.state = z64(7)                       # [x, y, steer, v, yaw, yaw rate, slip]
+        self.accel, self.sv = z64(), z64()        # last applied controls (RaceCar.accel / steer_angle_vel)
+        self.a_lim = z64()                        # a_max the physics used this step (a_brake switching)
+        # episode parameters
+        for k in ('steer_left_max', 'steer_right_max', 'scale_l', 'scale_r', 'a_acc', 'a_brake', 'mu', 'C_Sf',
+                  'speed_gain', 'speed_cmd_scale', 'speed_cap', 'speed_scale', 'n_std', 'n_drop', 'n_short', 'n_long',
+                  'ref_lap'):
+            setattr(self, k, z64())
+        self.has_brake = zb()
+        self.steer_delay, self.speed_delay, self.rot_beams = zi(), zi(), zi()
+        self.hard = zb()
+        self.fixed_cap = torch.full((N,), float('nan'), dtype=F64, device=dev)
+        self.steer_q = z64(self.MAX_DELAY)
+        self.speed_q = z64(self.MAX_DELAY)
+        self.q_pos = zi()
+        # command state
+        self.hist = torch.zeros(N, max(self.H_hist, 1), 2, dtype=F32, device=dev)
+        self.last_action, self.prev_cmd = z64(2), z64(2)
+        self.prev_speed_cmd, self.has_prev_speed = z64(), zb()
+        # episode progress
+        self.current_time, self.max_steps = z64(), zi()
+        self.s, self.ey, self.yaw_frenet, self.delta_s = z64(), z64(), z64(), z64()
+        self.progress, self.elapsed, self.n_laps, self.last_lap = z64(), z64(), zi(), z64()
+        self.success, self.stuck, self.collision = zb(), zb(), zb()
+        self.stuck_p, self.stuck_t, self.max_progress = z64(), z64(), z64()
+        self.steer_ema, self.straight_prev = z64(), zb()
+        self.pv_now, self.pv_prev = torch.ones(N, dtype=torch.bool, device=dev), torch.ones(N, dtype=torch.bool, device=dev)
+        self.line_hint, self.has_hint = zi(), zb()
+        self.min_wall, self.lat_acc = z64(), z64()
+        # localization noise (utils/preview.py LocalizationNoise)
+        self.loc_off, self.loc_jump = z64(3), z64(2)
+        self.jump_left, self.lost_left = z64(), z64()
+        self.lost_ep, self.full_lost = zb(), zb()
+
+    # ------------------------------------------------------------------ random helpers
+    def _u(self, n, lo=0.0, hi=1.0):
+        return lo + (hi - lo) * torch.rand(n, dtype=F64, device=self.device, generator=self.gen)
+
+    def _normal(self, *shape, dtype=F64):
+        return torch.randn(*shape, dtype=dtype, device=self.device, generator=self.gen)
+
+    def _rand(self, key, default, n, hard):
+        '''F1Wrapper._rand for n envs (hard: [n] bool)'''
+        if self.mode == 'train' and key in self.s2r:
+            lo, hi = (float(x) for x in self.s2r[key])
+            lo_t = torch.full((n,), lo, dtype=F64, device=self.device)
+            hi_t = torch.full((n,), hi, dtype=F64, device=self.device)
+            if key in self.WORST_END:
+                span = (hi - lo) * self.HARD_FRAC
+                if self.WORST_END[key] == 1:
+                    lo_t = torch.where(hard, hi - span, lo_t)
+                else:
+                    hi_t = torch.where(hard, lo + span, hi_t)
+            return lo_t + (hi_t - lo_t) * self._u(n)
+        if self.mode == 'worst' and key in self.s2r and key in self.WORST_END:
+            return torch.full((n,), float(self.s2r[key][self.WORST_END[key]]), dtype=F64, device=self.device)
+        return torch.full((n,), float(self.s2r.get(f'{key}_nominal', default)), dtype=F64, device=self.device)
+
+    # ------------------------------------------------------------------ track sampling
+    def set_track_weights(self, weights, default=1.0):
+        '''F1Wrapper.set_track_weights for every family: {basename: weight}, unlisted tracks get `default`'''
+        for f, ids in enumerate(self.fam_tracks):
+            if weights is None:
+                self.fam_p[f] = None
+                continue
+            w = torch.as_tensor([float(weights.get(self.bank.names[i], default)) for i in ids.tolist()],
+                                dtype=F64, device=self.device)
+            self.fam_p[f] = w / w.sum()
+
+    def _sample_tracks(self, idx):
+        out = torch.empty(idx.numel(), dtype=torch.int64, device=self.device)
+        fam = self.env_family[idx]
+        for f, ids in enumerate(self.fam_tracks):
+            m = fam == f
+            k = int(m.sum())
+            if k == 0:
+                continue
+            if self.fam_p[f] is None:
+                j = torch.randint(len(ids), (k,), device=self.device, generator=self.gen)
+            else:
+                j = torch.multinomial(self.fam_p[f], k, replacement=True, generator=self.gen)
+            out[m] = ids[j]
+        return out
+
+    # ------------------------------------------------------------------ reset
+    def reset(self, idx=None, tracks=None, poses=None, start_modes=None):
+        '''reset the envs `idx` (all if None); returns (obs, priv) of those envs.
+        tracks / poses ([n] track ids / [n, 3] poses) force them (equivalence check)'''
+        dev = self.device
+        if idx is None:
+            idx = torch.arange(self.N, device=dev)
+        n = idx.numel()
+        if n == 0:
+            return torch.zeros(0, self.obs_dim, dtype=F32, device=dev), torch.zeros(0, self.PRIV_DIM, dtype=F32, device=dev)
+        train = self.mode == 'train'
+        hard = (self._u(n) < self.HARD_PROB) if (train and self.HARD_PROB > 0) else torch.zeros(n, dtype=torch.bool, device=dev)
+        self.hard[idx] = hard
+        # observation noise parameters
+        if self.obs_noise:
+            sr = self.obs_cfg['speed']['scale_range']
+            self.speed_scale[idx] = self._u(n, float(sr[0]), float(sr[1]))
+            lid = self.obs_cfg['lidar']
+            if self.mode == 'worst':
+                k = torch.full((n,), float(self.s2r.get('noise_scale', [1.0, 1.0])[self.WORST_END['noise_scale']]),
+                               dtype=F64, device=dev)
+            elif train and 'noise_scale' in self.s2r:
+                k = self._rand('noise_scale', 1.0, n, hard)
+            else:
+                ns = self.s2r.get('noise_scale', [1.0, 1.0])
+                k = self._u(n, float(ns[0]), float(ns[1]))
+            self.n_std[idx] = lid['noise_std'] * k
+            self.n_drop[idx] = lid['dropout_prob'] * k
+            self.n_short[idx] = lid.get('spike_short_prob', 0.0) * k
+            self.n_long[idx] = lid.get('spike_long_prob', 0.0) * k
+            rot = lid.get('rotation_deg', 0.0)
+            self.rot_beams[idx] = (torch.round(self._u(n, -rot, rot) / 0.25).to(torch.int64) if rot > 0
+                                   else torch.zeros(n, dtype=torch.int64, device=dev))
+        else:
+            self.speed_scale[idx] = 1.0
+        # track
+        tid = tracks.to(dev) if tracks is not None else self._sample_tracks(idx)
+        self.tid[idx] = tid
+        # sim2real (F1Wrapper._apply_sim2real)
+        P = self.P
+        self.steer_left_max[idx] = torch.clamp(self._rand('steer_left_max', self.max_steer, n, hard), max=self.max_steer)
+        self.steer_right_max[idx] = torch.clamp(self._rand('steer_right_max', self.max_steer, n, hard), max=self.max_steer)
+        self.scale_l[idx] = self._rand('steer_scale_left', 1.0, n, hard)
+        self.scale_r[idx] = self._rand('steer_scale_right', 1.0, n, hard)
+        self.steer_delay[idx] = torch.round(self._rand('steer_delay', 0.0, n, hard) / self.dt).to(torch.int64)
+        self.speed_delay[idx] = torch.round(self._rand('speed_delay', 0.0, n, hard) / self.dt).to(torch.int64)
+        if int(self.steer_delay.max()) >= self.MAX_DELAY or int(self.speed_delay.max()) >= self.MAX_DELAY:
+            raise ValueError('gpu_sim: delay longer than MAX_DELAY steps')
+        a_acc = self._rand('a_max', P['a_max'], n, hard)
+        self.a_acc[idx] = a_acc
+        has_brake = 'a_brake' in self.s2r
+        self.has_brake[idx] = has_brake
+        self.a_brake[idx] = self._rand('a_brake', 0.0, n, hard) if has_brake else a_acc
+        mu = torch.full((n,), P['mu'], dtype=F64, device=dev)
+        if self.mode in ('train', 'worst') and 'mu_scale' in self.s2r:
+            mu = mu * self._rand('mu_scale', 1.0, n, hard)
+        self.mu[idx] = mu
+        self.speed_gain[idx] = self._rand('speed_gain', 10.0, n, hard) if 'speed_gain' in self.s2r else 10.0
+        self.C_Sf[idx] = P['C_Sf'] * self._rand('csf_scale', 1.0, n, hard) if 'csf_scale' in self.s2r else P['C_Sf']
+        self.speed_cmd_scale[idx] = self._rand('speed_cmd_scale', 1.0, n, hard) if 'speed_cmd_scale' in self.s2r else 1.0
+        self.steer_q[idx] = 0.0
+        self.speed_q[idx] = 0.0
+        self.q_pos[idx] = 0
+        # speed cap (F1Wrapper._sample_speed_cap)
+        if not self.sl_cfg.get('enabled', False):
+            cap = torch.full((n,), self.max_speed, dtype=F64, device=dev)
+        elif train:
+            unc = self._u(n) < float(self.sl_cfg.get('uncapped_prob', 0.0))
+            rg = self.sl_cfg.get('range', [self.max_speed] * 2)
+            cap = torch.where(unc, torch.full((n,), self.max_speed, dtype=F64, device=dev), self._u(n, float(rg[0]), float(rg[1])))
+        else:
+            cap = torch.full((n,), float(self.sl_cfg.get('nominal', self.max_speed)), dtype=F64, device=dev)
+        fixed = self.fixed_cap[idx]                       # F1Wrapper.fixed_speed_cap (evaluation)
+        cap = torch.where(torch.isfinite(fixed), fixed, cap)
+        self.speed_cap[idx] = torch.clamp(cap, max=self.max_speed)
+        self.hist[idx] = 0.0
+        self.last_action[idx] = 0.0
+        self.prev_cmd[idx] = 0.0
+        self.has_prev_speed[idx] = False
+        # start pose (F1Wrapper._start_pose)
+        pose = poses.to(dev, F64) if poses is not None else self._start_pose(tid, start_modes)
+        self.progress[idx] = 0.0
+        self.elapsed[idx] = 0.0
+        self.success[idx] = False
+        self.n_laps[idx] = 0
+        self.last_lap[idx] = 0.0
+        self.stuck[idx] = False
+        self.stuck_p[idx] = 0.0
+        self.stuck_t[idx] = 0.0
+        self.max_progress[idx] = 0.0
+        self.steer_ema[idx] = 0.0
+        self.straight_prev[idx] = False
+        self.pv_now[idx] = True
+        self.pv_prev[idx] = True
+        self.has_hint[idx] = False
+        # f110_env.reset: state from the pose, then one step with a zero action
+        st = torch.zeros(n, 7, dtype=F64, device=dev)
+        st[:, 0], st[:, 1], st[:, 4] = pose[:, 0], pose[:, 1], pose[:, 2]
+        self.state[idx] = st
+        self.accel[idx] = 0.0
+        self.sv[idx] = 0.0
+        self.current_time[idx] = 0.0
+        L = self.bank.L[tid]
+        if self.s2r.get('laps_steps', False):
+            self.max_steps[idx] = (self.laps * L / 1.6 / self.dt).to(torch.int64) + 400
+        else:
+            self.max_steps[idx] = self.base_max_episode_steps
+        self.a_lim[idx] = a_acc
+        zero = torch.zeros(n, dtype=F64, device=dev)
+        scan, coll = self._sim_step(idx, zero, zero)
+        od = self._obs_dict(idx, scan)
+        self.collision[idx] = coll
+        if self.LAP_BONUS > 0:
+            self.ref_lap[idx] = self._reference_laps(idx)
+        else:
+            self.ref_lap[idx] = float('nan')
+        self.min_wall[idx] = float('inf')
+        self.lat_acc[idx] = 0.0
+        # _reset_pose
+        s, ey, phi = self._frenet(tid, od['x'], od['y'], od['th'])
+        self.s[idx], self.ey[idx], self.yaw_frenet[idx] = s, ey, phi
+        self.delta_s[idx] = 0.0
+        # _reset_preview: localization noise of this episode
+        if self.preview_cfg['enabled'] and self.obs_noise:
+            self._reset_loc_noise(idx)
+        obs = self._get_obs(idx, od)
+        return obs, self._privileged(idx)
+
+    def _start_pose(self, tid, modes=None):
+        dev = self.device
+        n = tid.numel()
+        b = self.bank
+        nc = b.n_c[tid]
+        i = torch.floor(self._u(n) * nc.to(F64)).to(torch.int64).clamp(max=nc - 1)
+        xy = b.cxy
+        p_i = xy[tid, i]
+        t = xy[tid, (i + 1) % nc] - xy[tid, torch.remainder(i - 1, nc)]
+        yaw = torch.atan2(t[:, 1], t[:, 0])
+        if modes is None:
+            if self.mode == 'train':
+                names, pr = zip(*self.TRAIN_START_MIX)
+                pr = torch.as_tensor(pr, dtype=F64, device=dev)
+                modes = torch.multinomial(pr / pr.sum(), n, replacement=True, generator=self.gen)
+            else:
+                modes = torch.zeros(n, dtype=torch.int64, device=dev)         # center
+        x, y, th = p_i[:, 0].clone(), p_i[:, 1].clone(), yaw.clone()
+        # race line
+        m = modes == 1
+        if bool(m.any()):
+            j = nearest_point(b.rxy, b.n_r, tid[m], p_i[m, 0], p_i[m, 1])
+            nr = b.n_r[tid[m]]
+            rl = b.rxy[tid[m]]
+            ar = torch.arange(int(m.sum()), device=dev)
+            tr = rl[ar, (j + 1) % nr] - rl[ar, torch.remainder(j - 1, nr)]
+            x[m], y[m], th[m] = rl[ar, j, 0], rl[ar, j, 1], torch.atan2(tr[:, 1], tr[:, 0])
+        # random offset / heading
+        m = modes == 2
+        if bool(m.any()):
+            k = int(m.sum())
+            dh = self._u(k, -self.START_MAX_HEADING, self.START_MAX_HEADING)
+            margin = 0.3 + 0.8 * torch.abs(torch.sin(dh))
+            wr = b.w_right[tid[m], i[m]]
+            wl = b.w_left[tid[m], i[m]]
+            lo = torch.clamp(-(wr - margin), min=-self.START_MAX_OFFSET)
+            hi = torch.clamp(wl - margin, max=self.START_MAX_OFFSET)
+            off = torch.where(hi > lo, lo + (hi - lo) * self._u(k), torch.zeros(k, dtype=F64, device=dev))
+            x[m] = x[m] - off * torch.sin(yaw[m])
+            y[m] = y[m] + off * torch.cos(yaw[m])
+            th[m] = yaw[m] + dh
+        return torch.stack([x, y, th], 1)
+
+    def _reference_laps(self, idx):
+        '''F1Wrapper._reference_lap (CPU: speed table passes are sequential)'''
+        from utils.raceline import lap_time
+        from utils.speed_table import speed as _speed
+        out = []
+        tids, mus, aacc, caps = (t.tolist() for t in (self.tid[idx], self.mu[idx], self.a_acc[idx], self.speed_cap[idx]))
+        for t, mu, a_max, cap in zip(tids, mus, aacc, caps):
+            xy = self.bank.rxy[t, :int(self.bank.n_r[t])].cpu().numpy()
+            grip = 0.6 * mu * 9.81
+            v = _speed(xy, self.min_speed, cap, grip, a_max, min(a_max, grip),
+                       combined=bool(self.expert_cfg.get('combined_friction', False)))
+            out.append(lap_time(xy, v))
+        return torch.as_tensor(out, dtype=F64, device=self.device)
+
+    def _reset_loc_noise(self, idx):
+        n = idx.numel()
+        c = self.preview_cfg['noise']
+        sd = torch.as_tensor([c['xy_std'], c['xy_std'], math.radians(c['yaw_std_deg'])], dtype=F64, device=self.device)
+        self.loc_off[idx] = self._normal(n, 3) * sd
+        self.loc_jump[idx] = 0.0
+        self.jump_left[idx] = 0.0
+        self.lost_left[idx] = 0.0
+        train = self.mode == 'train'
+        self.lost_ep[idx] = (self._u(n) < c['lost_episode_prob']) if train else False
+        p_full = float(c.get('lost_full_prob', 0.0))
+        self.full_lost[idx] = (self._u(n) < p_full) if (train and p_full > 0) else False
+
+    # ------------------------------------------------------------------ physics (f1tenth_gym)
+    def _dyn(self, x, u, prm):
+        '''dynamic_models.vehicle_dynamics_st (constraints inside, kinematic below 0.5 m/s)'''
+        mu, C_Sf, a_max = prm['mu'], prm['C_Sf'], prm['a_max']
+        P = self.P
+        C_Sr, lf, lr, h, m, I = P['C_Sr'], P['lf'], P['lr'], P['h'], P['m'], P['I']
+        s_min, s_max, sv_min, sv_max = P['s_min'], P['s_max'], P['sv_min'], P['sv_max']
+        v_switch, v_min, v_max = P['v_switch'], P['v_min'], P['v_max']
+        DELTA, V, PSI, PSI_DOT, BETA = x[:, 2], x[:, 3], x[:, 4], x[:, 5], x[:, 6]
+        # steering_constraint
+        sv = u[:, 0]
+        sv = torch.where(((DELTA <= s_min) & (sv <= 0)) | ((DELTA >= s_max) & (sv >= 0)), torch.zeros_like(sv),
+                         torch.where(sv <= sv_min, torch.full_like(sv, sv_min), torch.where(sv >= sv_max, torch.full_like(sv, sv_max), sv)))
+        # accl_constraints
+        a = u[:, 1]
+        uac = torch.where(V > v_switch, a_max * (v_switch / V), a_max)
+        a = torch.where(((V <= v_min) & (a <= 0)) | ((V >= v_max) & (a >= 0)), torch.zeros_like(a),
+                        torch.where(a <= -a_max, -a_max, torch.where(a >= uac, uac, a)))
+        g = 9.81
+        lwb = lf + lr
+        # kinematic branch (V < 0.5)
+        tanD = torch.tan(DELTA)
+        BETA_HAT = torch.atan(tanD * lr / lwb)
+        BETA_DOT_K = (1 / (1 + (tanD * (lr / lwb)) ** 2)) * (lr / (lwb * torch.cos(DELTA) ** 2)) * sv
+        fk = torch.stack([
+            V * torch.cos(PSI + BETA_HAT), V * torch.sin(PSI + BETA_HAT), sv, a,
+            V * torch.cos(BETA_HAT) * tanD / lwb,
+            (1 / lwb) * (a * torch.cos(BETA) * tanD - V * torch.sin(BETA) * tanD * BETA_DOT_K
+                         + ((V * torch.cos(BETA) * sv) / (torch.cos(DELTA) ** 2))),
+            BETA_DOT_K], 1)
+        # dynamic branch with saturating tires
+        Vs = torch.where(V < 0.5, torch.ones_like(V), V)          # (unused lanes: avoid 1/0)
+        F_zf = m * (g * lr - a * h) / lwb
+        F_zr = m * (g * lf + a * h) / lwb
+        alpha_f = DELTA - BETA - lf * PSI_DOT / Vs
+        alpha_r = -BETA + lr * PSI_DOT / Vs
+
+        def tire(f_lin, f_max):
+            fm = torch.where(f_max <= 1e-9, torch.ones_like(f_max), f_max)
+            return torch.where(f_max <= 1e-9, torch.zeros_like(f_lin), fm * torch.tanh(f_lin / fm))
+        F_yf = tire(mu * C_Sf * F_zf * alpha_f, mu * F_zf)
+        F_yr = tire(mu * C_Sr * F_zr * alpha_r, 1.15 * mu * F_zr)
+        fd = torch.stack([
+            V * torch.cos(PSI + BETA), V * torch.sin(PSI + BETA), sv, a, PSI_DOT,
+            (lf * F_yf - lr * F_yr) / I, (F_yf + F_yr) / (m * Vs) - PSI_DOT], 1)
+        return torch.where((V < 0.5)[:, None], fk, fd)
+
+    def integrate(self, st, steer, speed, prm, gain):
+        '''RaceCar.update_pose physics: speed / steering loops (pid_accl, pid_steer), RK4, yaw wrap.
+        Returns (new state, accl, steering velocity)'''
+        P = self.P
+        v = st[:, 3]
+        diff = speed - v
+        kp_back = torch.where(diff > 0, 2.0 * prm['a_max'] / P['v_max'], 2.0 * prm['a_max'] / (-P['v_min']))
+        accl = torch.where(v >= 0.0, gain * diff, kp_back * diff)
+        sv = torch.clamp(40.0 * (steer - st[:, 2]), -P['sv_max'], P['sv_max'])
+        u = torch.stack([sv, accl], 1)
+        dt = self.dt
+        k1 = self._dyn(st, u, prm)
+        k2 = self._dyn(st + dt * (k1 / 2), u, prm)
+        k3 = self._dyn(st + dt * (k2 / 2), u, prm)
+        k4 = self._dyn(st + dt * k3, u, prm)
+        st = st + dt * (1 / 6) * (k1 + 2 * k2 + 2 * k3 + k4)
+        yaw = st[:, 4]
+        st[:, 4] = torch.where(yaw > 2 * np.pi, yaw - 2 * np.pi, torch.where(yaw < 0, yaw + 2 * np.pi, yaw))
+        return st, accl, sv
+
+    def _sim_step(self, idx, steer, speed):
+        '''RaceCar.update_pose + update_scan for envs idx: returns (raw scan float64 [n, 1080], TTC collision [n])'''
+        prm = dict(mu=self.mu[idx], C_Sf=self.C_Sf[idx], a_max=self.a_lim[idx])
+        P = self.P
+        st, accl, sv = self.integrate(self.state[idx], steer, speed, prm, self.speed_gain[idx])
+        yaw = st[:, 4]
+        dt = self.dt
+        lx = st[:, 0] + P['lidar_pos_offset'] * torch.cos(yaw)
+        ly = st[:, 1] + P['lidar_pos_offset'] * torch.sin(yaw)
+        scan = self._scan(self.tid[idx], lx, ly, yaw)
+        # check_ttc_jit with the new speed
+        vel = st[:, 3]
+        proj = vel[:, None] * self.ttc_cos[None, :]
+        ttc = (scan - self.ttc_side[None, :]) / proj
+        coll = ((ttc < self.TTC_THRESH) & (ttc >= 0.0)).any(1) & (vel != 0.0)
+        st[:, 3:] = torch.where(coll[:, None], torch.zeros_like(st[:, 3:]), st[:, 3:])
+        self.accel[idx] = torch.where(coll, torch.zeros_like(accl), accl)
+        self.sv[idx] = torch.where(coll, torch.zeros_like(sv), sv)
+        self.state[idx] = st
+        self.current_time[idx] = self.current_time[idx] + dt
+        return scan, coll
+
+    use_triton = True
+
+    def _scan(self, tid, x, y, yaw):
+        '''laser_models.get_scan for every env: [n, 1080] float64'''
+        n = tid.numel()
+        out = torch.empty(n, self.NUM_BEAMS, dtype=F64, device=self.device)
+        if n == 0:
+            return out
+        if HAVE_TRITON and self.use_triton and self.device.type == 'cuda':
+            td = self.THETA_DIS
+            th0 = torch.fmod(td * (yaw - self.FOV / 2.0) / (2.0 * np.pi), td)
+            th0 = torch.where(th0 < 0, th0 + td, th0).contiguous()
+            b = self.bank
+            BLOCK = 128
+            grid = (n, triton.cdiv(self.NUM_BEAMS, BLOCK))
+            _march_kernel[grid](out, x.contiguous(), y.contiguous(), th0, tid.contiguous(),
+                                b.g_off, b.g_H, b.g_W, b.g_res, b.g_ox, b.g_oy, b.g_oc, b.g_os, b.edt2,
+                                self.sines, self.cosines_tab, self.lidar_consts, self.NUM_BEAMS, BLOCK=BLOCK,
+                                enable_fp_fusion=False)
+            return out
+        per = max(1, self.lidar_chunk // self.NUM_BEAMS)
+        for a in range(0, n, per):
+            sl = slice(a, min(n, a + per))
+            out[sl] = self._scan_chunk(tid[sl], x[sl], y[sl], yaw[sl])
+        return out
+
+    def _scan_chunk(self, tid, x, y, yaw):
+        nb, td = self.NUM_BEAMS, self.THETA_DIS
+        theta0 = td * (yaw - self.FOV / 2.0) / (2.0 * np.pi)
+        theta0 = torch.fmod(theta0, td)
+        theta0 = torch.where(theta0 < 0, theta0 + td, theta0)
+        th = theta0[:, None] + self.beam_i[None, :] * self.theta_index_increment
+        th = torch.remainder(th, td)
+        ti = th.to(torch.int64).clamp(max=td - 1)
+        s, c = self.sines[ti].reshape(-1), self.cosines_tab[ti].reshape(-1)
+        rt = tid[:, None].expand(-1, nb).reshape(-1)
+        px = x[:, None].expand(-1, nb).reshape(-1).clone()
+        py = y[:, None].expand(-1, nb).reshape(-1).clone()
+        b = self.bank
+        dist = b.dt_lookup(rt, px, py)
+        total = dist.clone()
+        act = torch.nonzero((dist > self.EPS) & (total <= self.MAX_RANGE)).squeeze(1)
+        while act.numel() > 0:
+            for _ in range(4):                    # a few masked steps between compactions (fewer syncs)
+                d = dist[act]
+                live = (d > self.EPS) & (total[act] <= self.MAX_RANGE)
+                nx = px[act] + d * c[act]
+                ny = py[act] + d * s[act]
+                nd = b.dt_lookup(rt[act], nx, ny)
+                px[act] = torch.where(live, nx, px[act])
+                py[act] = torch.where(live, ny, py[act])
+                dist[act] = torch.where(live, nd, d)
+                total[act] = torch.where(live, total[act] + nd, total[act])
+            act = act[(dist[act] > self.EPS) & (total[act] <= self.MAX_RANGE)]
+        total = torch.clamp(total, max=self.MAX_RANGE)
+        return total.reshape(-1, nb)
+
+    def _obs_dict(self, idx, scan):
+        '''the gym's float32 observation dict fields the wrapper reads (after the TTC reset of the state)'''
+        st = self.state[idx]
+        f = lambda t: t.to(F32).to(F64)
+        return dict(x=f(st[:, 0]), y=f(st[:, 1]), th=f(st[:, 4]), v=st[:, 3].to(F32), scan32=scan.to(F32))
+
+    # ------------------------------------------------------------------ Frenet (Track.cartesian_to_frenet2)
+    def _frenet(self, tid, x, y, phi):
+        '''Track.cartesian_to_frenet2: nearest segment -> s guess = its knot -> Nelder-Mead on the spline distance'''
+        b = self.bank
+        seg, t = nearest_segment(b.points, b.n_pts, tid, x, y)
+        n = tid.numel()
+        if _use_kernel(x) and n > 0:
+            s0 = b.knots[tid, seg].contiguous()
+            s = torch.empty(n, dtype=F64, device=x.device)
+            dist = torch.empty(n, dtype=F64, device=x.device)
+            BLOCK = 64
+            _nm_kernel[(triton.cdiv(n, BLOCK),)](s, dist, s0, x.contiguous(), y.contiguous(), tid.contiguous(), b.knots,
+                                                b.coef, b.itab, b.itab_n, b.n_seg, b.L, b.nm_consts, n, b.knots.shape[1],
+                                                b.coef.shape[1], b.itab.shape[1], BLOCK=BLOCK, enable_fp_fusion=False)
+        else:
+            # CPU fallback: Newton on (P(s) - p) . P'(s) = 0 from the chord projection (same minimum, not bit-identical)
+            k0 = b.knots[tid, seg]
+            k1 = b.knots[tid, seg + 1]
+            s = k0 + t * (k1 - k0)
+            for _ in range(6):
+                P0 = b.spline_eval(tid, s, 0)
+                P1 = b.spline_eval(tid, s, 1)
+                P2 = b.spline_eval(tid, s, 2)
+                dx, dy = P0[:, 0] - x, P0[:, 1] - y
+                g = dx * P1[:, 0] + dy * P1[:, 1]
+                gp = P1[:, 0] ** 2 + P1[:, 1] ** 2 + dx * P2[:, 0] + dy * P2[:, 1]
+                step = torch.where(gp > 1e-12, g / gp, torch.zeros_like(g))
+                step = torch.clamp(step, -0.5, 0.5)
+                s = s - step
+            P0 = b.spline_eval(tid, s, 0)
+            dist = torch.sqrt((x - P0[:, 0]) ** 2 + (y - P0[:, 1]) ** 2)
+        L = b.L[tid]
+        s = torch.where(s > L, s - L, s)
+        s = torch.where(s < 0, s + L, s)
+        P0 = b.spline_eval(tid, s, 0)
+        d1 = b.spline_eval(tid, s, 1)
+        sign = torch.sign((x - P0[:, 0]) * (-d1[:, 1]) + (y - P0[:, 1]) * d1[:, 0])
+        ey = dist * sign
+        yaw_s = torch.remainder(torch.atan2(d1[:, 1], d1[:, 0]), 2 * math.pi)
+        return s, ey, phi - yaw_s
+
+    # ------------------------------------------------------------------ observation
+    def _get_obs(self, idx, od):
+        n = idx.numel()
+        dev = self.device
+        scan = od['scan32']
+        speed = od['v'].to(F64) / self.speed_cmd_scale[idx]
+        if self.obs_noise:
+            scan = self._scan_noise(idx, scan)
+            speed = speed * self.speed_scale[idx] + self._normal(n) * self.obs_cfg['speed']['noise_std']
+        lc = self.obs_cfg['lidar']
+        mr = float(lc['max_range'])
+        sc = torch.where(torch.isfinite(scan), scan, torch.full_like(scan, mr))
+        sc = torch.where(sc < lc['min_valid'], torch.full_like(sc, mr), sc)
+        sc = torch.clamp(sc, 0.0, mr)
+        bins = torch.full((n, self.n_bins), float('inf'), dtype=F32, device=dev)
+        bins = bins.scatter_reduce(1, self.bin_of_beam[None, :].expand(n, -1), sc, reduce='amin', include_self=True)
+        parts = [bins]
+        if self.obs_cfg['speed']['enabled']:
+            sp = speed.to(F32)          # make_observation: float(speed), clip, appended to a float32 array
+            sp = torch.where(torch.isfinite(sp), sp, torch.zeros_like(sp))
+            cl = self.obs_cfg['speed']['clip']
+            parts.append(torch.clamp(sp, float(cl[0]), float(cl[1]))[:, None])
+        if self.H_hist > 0:
+            parts.append(self.hist[idx].reshape(n, -1))
+        if self.obs_cfg['speed_limit']['enabled']:
+            cap = self.speed_cap[idx]
+            mx = self.obs_cfg['speed_limit']['max']
+            parts.append(torch.where(cap <= 0, torch.full_like(cap, mx), torch.clamp(cap, max=mx)).to(F32)[:, None])
+        if self.preview_cfg['enabled']:
+            parts.append(self._preview_features(idx))
+        obs = torch.cat(parts, 1)
+        if obs.shape[1] != self.obs_dim:
+            raise RuntimeError(f'gpu_sim: observation size {obs.shape[1]} != obs_dim {self.obs_dim}')
+        return obs
+
+    def _scan_noise(self, idx, scan):
+        '''utils/lidar.py add_scan_noise (float32)'''
+        n, nb = scan.shape
+        dev = self.device
+        rb = self.rot_beams[idx]
+        if bool((rb != 0).any()):
+            j = torch.arange(nb, device=dev)[None, :] - rb[:, None]
+            scan = scan.gather(1, j.clamp(0, nb - 1))
+        std = self.n_std[idx].to(F32)
+        scan = scan + self._normal(n, nb, dtype=F32) * std[:, None]
+        m = torch.rand(n, nb, device=dev, generator=self.gen) < self.n_short[idx][:, None].to(F32)
+        scan = torch.where(m, scan * (0.1 + 0.6 * torch.rand(n, nb, device=dev, generator=self.gen)), scan)
+        m = torch.rand(n, nb, device=dev, generator=self.gen) < self.n_long[idx][:, None].to(F32)
+        scan = torch.where(m, scan + (0.5 + 4.5 * torch.rand(n, nb, device=dev, generator=self.gen)), scan)
+        m = torch.rand(n, nb, device=dev, generator=self.gen) < self.n_drop[idx][:, None].to(F32)
+        return torch.where(m, torch.full_like(scan, float('inf')), scan)
+
+    def _preview_features(self, idx):
+        '''LocalizationNoise.step + TrackPreview.features (true pose = vehicle_state())'''
+        n = idx.numel()
+        dev = self.device
+        st = self.state[idx]
+        x, y, yaw = st[:, 0], st[:, 1], st[:, 4]
+        if self.obs_noise:
+            c = self.preview_cfg['noise']
+            a = math.exp(-self.dt / max(c['corr_time'], 1e-3))
+            s = math.sqrt(1 - a ** 2)
+            sd = torch.as_tensor([c['xy_std'] * s, c['xy_std'] * s, math.radians(c['yaw_std_deg']) * s], dtype=F64, device=dev)
+            off = a * self.loc_off[idx] + self._normal(n, 3) * sd
+            self.loc_off[idx] = off
+            jl = self.jump_left[idx]
+            train = self.mode == 'train'
+            if train:
+                new_jump = (jl <= 0) & (self._u(n) < c['jump_prob'])
+                jump = torch.where(new_jump[:, None], self._normal(n, 2) * c['jump_std'], self.loc_jump[idx])
+                jl = torch.where(new_jump, torch.full_like(jl, c['jump_time']), jl)
+                self.loc_jump[idx] = jump
+            else:
+                jump = self.loc_jump[idx]
+            jl = jl - self.dt
+            self.jump_left[idx] = jl
+            j = torch.where((jl > 0)[:, None], jump, torch.zeros_like(jump))
+            ll = self.lost_left[idx]
+            lo, hi = (float(q) for q in c['lost_len'])
+            new_lost = self.lost_ep[idx] & (ll <= 0) & (self._u(n) < c['lost_rate'] * self.dt)
+            ll = torch.where(new_lost, self._u(n, lo, hi), ll) - self.dt
+            self.lost_left[idx] = ll
+            jit = self._normal(n, 2) * c['jitter_xy']
+            x = x + off[:, 0] + jit[:, 0] + j[:, 0]
+            y = y + off[:, 1] + jit[:, 1] + j[:, 1]
+            yaw = yaw + off[:, 2]
+            valid = (ll <= 0) & ~self.full_lost[idx]
+        else:
+            valid = torch.ones(n, dtype=torch.bool, device=dev)
+        self.pv_prev[idx] = self.pv_now[idx]
+        self.pv_now[idx] = valid
+        pv = self.bank.pv
+        tid = self.tid[idx]
+        i = nearest_point(pv['xy'], pv['n'], tid, x, y)
+        npv = pv['n'][tid]
+        h = pv['heading'][tid, i]
+        dx, dy = x - pv['xy'][tid, i, 0], y - pv['xy'][tid, i, 1]
+        e_y = torch.clamp(-torch.sin(h) * dx + torch.cos(h) * dy, -2.0, 2.0)
+        e_psi = torch.remainder(yaw - h + math.pi, 2 * math.pi) - math.pi
+        kk = pv['k'][tid[:, None], (i[:, None] + pv['ck'][tid]) % npv[:, None]]
+        vv = pv['v'][tid[:, None], (i[:, None] + pv['cv'][tid]) % npv[:, None]]
+        cap = self.speed_cap[idx]
+        vv = torch.where((cap > 0)[:, None], torch.minimum(vv, cap[:, None]), vv)
+        f = torch.cat([e_y[:, None], e_psi[:, None], kk, vv, torch.ones(n, 1, dtype=F64, device=dev)], 1).to(F32)
+        return torch.where(valid[:, None], f, torch.zeros_like(f))
+
+    # ------------------------------------------------------------------ reward helpers
+    def _project_line(self, tid, x, y, hint=None, has_hint=None):
+        '''TrackPreview.project: within WINDOW of the hint when it is closer than 2 m, else the global nearest'''
+        ln = self.line
+        glob = nearest_point(ln['xy'], ln['n'], tid, x, y)
+        if hint is None:
+            return glob
+        n = tid.numel()
+        npts = ln['n'][tid]
+        w = (2.5 / ln['ds'][tid]).to(torch.int64)
+        W = int(w.max())
+        off = torch.arange(-W, W + 1, device=self.device)[None, :]
+        cand = torch.remainder(hint[:, None] + off, npts[:, None])
+        pts = ln['xy'][tid[:, None], cand]
+        d = torch.sqrt((pts[..., 0] - x[:, None]) ** 2 + (pts[..., 1] - y[:, None]) ** 2)
+        d = torch.where(off.abs() <= w[:, None], d, torch.full_like(d, float('inf')))
+        k = torch.argmin(d, 1)
+        dk = d.gather(1, k[:, None])[:, 0]
+        loc = cand.gather(1, k[:, None])[:, 0]
+        use = has_hint & (dk < 2.0)
+        return torch.where(use, loc, glob)
+
+    def _geometry(self, idx):
+        '''F1Wrapper.driving_geometry (true state)'''
+        ln = self.line
+        st = self.state[idx]
+        tid = self.tid[idx]
+        j = self._project_line(tid, st[:, 0], st[:, 1], self.line_hint[idx], self.has_hint[idx])
+        self.line_hint[idx] = j
+        self.has_hint[idx] = True
+        npts = ln['n'][tid]
+        ds = ln['ds'][tid]
+        h = ln['heading'][tid, j]
+        lat = -torch.sin(h) * (st[:, 0] - ln['xy'][tid, j, 0]) + torch.cos(h) * (st[:, 1] - ln['xy'][tid, j, 1])
+        ep = torch.remainder(st[:, 4] - h + math.pi, 2 * math.pi) - math.pi
+        ahead = torch.as_tensor(self.reward_geometry.get('straight_ahead', [0.0, 0.5, 1.0, 2.0]), dtype=F64, device=self.device)
+        ai = (j[:, None] + torch.round(ahead[None, :] / ds[:, None]).to(torch.int64)) % npts[:, None]
+        thr = float(self.reward_geometry.get('straight_curvature', self.STRAIGHT_CURV))
+        kk = ln['k'][tid[:, None], ai].abs()
+        straight = kk.max(1).values < thr
+        if self.STRAIGHT_BACK > 0:
+            nb = int(round(self.STRAIGHT_BACK / float(ds.min()))) + 1
+            back = torch.arange(nb, device=self.device)[None, :]
+            nbe = torch.round(self.STRAIGHT_BACK / ds).to(torch.int64) + 1
+            bi = torch.remainder(j[:, None] - back, npts[:, None])
+            kb = torch.where(back < nbe[:, None], ln['k'][tid[:, None], bi].abs(), torch.zeros_like(bi, dtype=F64))
+            straight = straight & (kb.max(1).values < thr)
+        return dict(straight=straight, curvature=ln['k'][tid, j], lateral=lat, heading=ep)
+
+    def _on_straight(self, idx, geom):
+        if self.reward_geometry.get('straight_mode') == 'smoothed_raceline':
+            return geom['straight']
+        tid = self.tid[idx]
+        L = self.bank.L[tid]
+        ok = torch.ones(idx.numel(), dtype=torch.bool, device=self.device)
+        for d in (1.0, 3.0, 6.0):
+            ok = ok & (self.bank.curvature(tid, torch.remainder(self.s[idx] + d, L)).abs() < self.STRAIGHT_CURV)
+        return ok
+
+    def _out_of_corridor(self, idx):
+        b = self.bank
+        tid = self.tid[idx]
+        L = b.L[tid]
+        nw = b.n_w[tid]
+        i = torch.remainder((torch.remainder(self.s[idx], L) / L * nw.to(F64)).to(torch.int64), nw)
+        ey = self.ey[idx]
+        w = torch.where(ey > 0, b.w_left[tid, i], b.w_right[tid, i])
+        return torch.clamp(ey.abs() - w - self.BAY_MARGIN, min=0.0)
+
+    def _reward(self, idx, cmd, lap_done):
+        n = idx.numel()
+        dev = self.device
+        z = torch.zeros(n, dtype=F64, device=dev)
+        st = self.state[idx]
+        smoothed = self.reward_geometry.get('straight_mode') == 'smoothed_raceline'
+        need_geom = smoothed and ((self.STEER_RATE_COST > 0) or (self.STRAIGHT_STEER_COST > 0)
+                                  or self.STRAIGHT_HEADING_COST > 0 or self.STRAIGHT_OFFSET_COST > 0)
+        geom = self._geometry(idx) if need_geom else None
+        r = {}
+        r['forward_reward'] = self.PROGRESS_COEFF * self.delta_s[idx]
+        cc = self.COLLISION_COST[idx] if torch.is_tensor(self.COLLISION_COST) else torch.full_like(z, self.COLLISION_COST)
+        r['collision_cost'] = torch.where(self.collision[idx], cc, z)        # (a tensor: one cost per env)
+        steer_cost = z
+        if self.STEER_RATE_COST > 0:
+            steer_cost = self.STEER_RATE_COST * (cmd[:, 0] - self.prev_cmd[idx, 0]) ** 2
+            if smoothed:
+                steer_cost = torch.where(geom['curvature'].abs() > 0.3,
+                                         steer_cost * float(self.reward_geometry.get('corner_steer_rate_scale', 1.0)), steer_cost)
+        r['steer_cost'] = steer_cost
+        straight_cost = z
+        delta_s = self.delta_s[idx]
+        per_m = (torch.clamp(delta_s, min=0.0) / (self.STRAIGHT_V_REF * self.dt)) if self.STRAIGHT_V_REF > 0 else torch.ones_like(z)
+        if self.STRAIGHT_STEER_COST > 0:
+            straight = self._on_straight(idx, geom)
+            ema = self.steer_ema[idx]
+            if self.STRAIGHT_ENTRY_RESET:
+                ema = torch.where(straight & ~self.straight_prev[idx], cmd[:, 0], ema)
+            ema = ema + (cmd[:, 0] - ema) * min(1.0, self.dt / self.STRAIGHT_EMA_TIME)
+            self.steer_ema[idx] = ema
+            self.straight_prev[idx] = straight
+            straight_cost = torch.where(straight, self.STRAIGHT_STEER_COST * (cmd[:, 0] - ema) ** 2 * per_m, z)
+        sh = so = z
+        if self.STRAIGHT_HEADING_COST > 0 or self.STRAIGHT_OFFSET_COST > 0:
+            on = self._on_straight(idx, geom) if geom is not None else self._on_straight(idx, None)
+            g = geom if geom is not None else self._geometry(idx)
+            sh = torch.where(on, self.STRAIGHT_HEADING_COST * torch.clamp(g['heading'].abs() - 0.02, min=0.0) ** 2 * per_m, z)
+            so = torch.where(on, self.STRAIGHT_OFFSET_COST * torch.clamp(g['lateral'].abs() - 0.05, min=0.0) ** 2 * per_m, z)
+            straight_cost = straight_cost + torch.where(on, torch.clamp(sh + so, max=0.10), z)
+        r['straight_heading_cost'], r['straight_offset_cost'] = sh, so
+        r['straight_cost'] = straight_cost
+        r['time_cost'] = torch.full_like(z, self.TIME_COST)
+        r['wall_cost'] = self.WALL_COST * torch.clamp(self.WALL_MARGIN - self.min_wall[idx], min=0.0)
+        lat = self.lat_acc[idx]
+        if self.LAT_ACC_MODE == 'path_normal':
+            prm = dict(mu=self.mu[idx], C_Sf=self.C_Sf[idx], a_max=self.a_lim[idx])
+            f = self._dyn(st, torch.stack([self.sv[idx], self.accel[idx]], 1), prm)
+            lat = st[:, 3].abs() * (f[:, 4] + f[:, 6])
+        elif self.LAT_ACC_MODE != 'yaw_proxy':
+            raise ValueError('unknown lateral acceleration mode: ' + str(self.LAT_ACC_MODE))
+        r['lat_cost'] = self.LAT_COST * torch.clamp(lat.abs() - self.LAT_GRIP_SHARE * self.mu[idx] * 9.81, min=0.0)
+        r['lat_acc_reward'] = lat
+        r['lat_acc_yaw_proxy'] = self.lat_acc[idx]
+        bonus = z
+        if self.LAP_BONUS > 0:
+            ok = lap_done.isfinite() & self.ref_lap[idx].isfinite()
+            if self.LAP_BONUS_SKIP_FIRST:
+                ok = ok & (self.n_laps[idx] > 1)
+            gain = self.LAP_BONUS_REF_SCALE * self.ref_lap[idx] - lap_done
+            gain = gain if self.LAP_BONUS_SIGNED else torch.clamp(gain, min=0.0)
+            bonus = torch.where(ok, self.LAP_BONUS * gain, z)
+        r['lap_bonus'] = bonus
+        r['bay_cost'] = self.BAY_COST * self._out_of_corridor(idx) if self.BAY_COST > 0 else z
+        line_cost = z
+        if self.LINE_COST > 0:
+            ln = self.line
+            tid = self.tid[idx]
+            i = nearest_point(ln['xy'], ln['n'], tid, st[:, 0], st[:, 1])
+            h = ln['heading'][tid, i]
+            off = (-torch.sin(h) * (st[:, 0] - ln['xy'][tid, i, 0]) + torch.cos(h) * (st[:, 1] - ln['xy'][tid, i, 1])).abs()
+            line_cost = torch.where(self.pv_prev[idx], torch.clamp(self.LINE_COST * torch.clamp(off - self.LINE_MARGIN, min=0.0) ** 2,
+                                                                   max=self.LINE_CAP), z)
+        r['line_cost'] = line_cost
+        deficit = z
+        if self.SPEED_DEFICIT_COST > 0:
+            ln = self.line
+            tid = self.tid[idx]
+            i = nearest_point(ln['xy'], ln['n'], tid, st[:, 0], st[:, 1])
+            plan_grip = float((self.preview_cfg.get('plan') or {}).get('grip', 0.0) or 0.0)
+            scale = torch.sqrt(torch.clamp(self.mu[idx] * 9.81 / plan_grip, max=1.2)) if plan_grip > 0 else torch.ones_like(z)
+            vp = ln['v'][tid, i] * scale
+            cap = self.speed_cap[idx]
+            vp = torch.where(cap > 0, torch.minimum(vp, cap), vp)
+            deficit = torch.where(self.hard[idx], z, self.SPEED_DEFICIT_COST * torch.clamp(self.SPEED_DEFICIT_SHARE * vp - st[:, 3], min=0.0))
+        r['deficit_cost'] = deficit
+        rew = (r['forward_reward'] - r['collision_cost'] - r['steer_cost'] - r['straight_cost'] - r['time_cost']
+               - r['wall_cost'] - r['lat_cost'] - r['bay_cost'] - r['line_cost'] - r['deficit_cost'] + r['lap_bonus'])
+        return rew, r
+
+    # ------------------------------------------------------------------ privileged state
+    def _privileged(self, idx):
+        st = self.state[idx]
+        tid = self.tid[idx]
+        L = self.bank.L[tid]
+        s0 = self.s[idx]
+        curv = [self.bank.curvature(tid, torch.remainder(s0 + d, L)) for d in (1.0, 3.0, 6.0, 10.0)]
+        yaw_err = torch.remainder(self.yaw_frenet[idx] + math.pi, 2 * math.pi) - math.pi
+        cols = [self.ey[idx], yaw_err, st[:, 3], st[:, 2], st[:, 5], st[:, 6], self.steer_delay[idx].to(F64) * self.dt,
+                self.a_acc[idx], self.mu[idx], self.speed_cap[idx], self.steer_left_max[idx]] + curv
+        return torch.stack(cols, 1).to(F32)
+
+    # ------------------------------------------------------------------ step
+    def step(self, action):
+        '''action [N, 2] (policy output, clipped to [-1, 1] here as in F1Wrapper.step).
+        Returns obs [N, obs_dim] (the next episode's first obs where done), priv, reward [N] (float64),
+        terminated, truncated [N] bool, info dict of tensors (final_obs / final_priv valid where done)'''
+        dev = self.device
+        N = self.N
+        idx = torch.arange(N, device=dev)
+        cmd = torch.clamp(action.to(dev).to(F32), -1.0, 1.0).to(F64)
+        self.prev_cmd = self.last_action.clone()
+        self.last_action = cmd.clone()
+        # speed command: cap, slew, start kick
+        speed = (self.max_speed - self.min_speed) / 2.0 * cmd[:, 1].to(F32).to(F64) + (self.max_speed + self.min_speed) / 2.0
+        speed = torch.minimum(speed, self.speed_cap)
+        if self.slew is not None:                      # utils/observation.apply_speed_slew
+            up, down = self.slew
+            p = self.prev_speed_cmd
+            lim = speed
+            if down > 0:
+                lim = torch.where(speed < p - down * self.dt, p - down * self.dt, lim)
+            if up > 0:
+                lim = torch.where(speed > p + up * self.dt, p + up * self.dt, lim)
+            speed = torch.where(self.has_prev_speed, lim, speed)
+        self.prev_speed_cmd = speed.clone()
+        self.has_prev_speed[:] = True
+        if self.kick is not None:
+            v = self.state[:, 3]
+            speed = torch.where((v < self.kick['below']) & (speed > 0.0) & (speed < self.kick['speed']),
+                                torch.full_like(speed, self.kick['speed']), speed)
+        # action history (float32, newest first)
+        if self.H_hist > 0:
+            ns = (speed - (self.max_speed + self.min_speed) / 2.0) / ((self.max_speed - self.min_speed) / 2.0)
+            new = torch.clamp(torch.stack([cmd[:, 0].to(F32), ns.to(F32)], 1), -1.0, 1.0)
+            self.hist = torch.cat([new[:, None], self.hist[:, :-1]], 1)
+        # wheel angle through the linkage model
+        x = torch.clamp(cmd[:, 0].abs(), max=1.0)
+        left = cmd[:, 0] > 0
+        lock = torch.where(left, self.steer_left_max, self.steer_right_max)
+        k = torch.where(left, self.scale_l, self.scale_r)
+        steer = torch.sign(cmd[:, 0]) * lock * x * (k + (1.0 - k) * x * x)
+        # delays: FIFO of length d (ring buffer: write at pos, read d steps back)
+        pos = self.q_pos
+        ar = idx
+        self.steer_q[ar, pos % self.MAX_DELAY] = steer
+        steer = torch.where(self.steer_delay > 0, self.steer_q[ar, (pos - self.steer_delay) % self.MAX_DELAY], steer)
+        speed = speed * self.speed_cmd_scale
+        self.speed_q[ar, pos % self.MAX_DELAY] = speed
+        speed = torch.where(self.speed_delay > 0, self.speed_q[ar, (pos - self.speed_delay) % self.MAX_DELAY], speed)
+        self.q_pos = pos + 1
+        # the command reaches the gym as float32 (np.array([steer, speed], dtype=np.float32))
+        steer = steer.to(F32).to(F64)
+        speed = speed.to(F32).to(F64)
+        # braking limit
+        self.a_lim = torch.where(self.has_brake & (speed < self.state[:, 3] - 1e-3), self.a_brake, self.a_acc)
+        # physics + LiDAR + TTC
+        scan, coll = self._sim_step(idx, steer, speed)
+        od = self._obs_dict(idx, scan)
+        terminate = coll.clone()
+        truncate = py_floordiv(self.current_time, torch.full_like(self.current_time, self.dt)) >= self.max_steps.to(F64)
+        self.collision = coll.clone()
+        # Frenet pose and progress
+        s, ey, phi = self._frenet(self.tid, od['x'], od['y'], od['th'])
+        L = self.bank.L[self.tid]
+        ds = s - self.s
+        ds = torch.where((ds.abs() > L / 2.0) & (ds < 0), ds + L, torch.where((ds.abs() > L / 2.0) & (ds > 0), ds - L, ds))
+        ds = torch.where(ds.abs() > 1.0, torch.zeros_like(ds), ds)
+        self.delta_s, self.s, self.ey, self.yaw_frenet = ds, s, ey, phi
+        # footprint collision (true state)
+        st = self.state
+        c, sn = torch.cos(st[:, 4]), torch.sin(st[:, 4])
+        fx = st[:, 0, None] + self.fp_u[None] * c[:, None] - self.fp_v[None] * sn[:, None]
+        fy = st[:, 1, None] + self.fp_u[None] * sn[:, None] + self.fp_v[None] * c[:, None]
+        tt = self.tid[:, None].expand_as(fx)
+        inwall = ~self.bank.free_cell(tt.reshape(-1), fx.reshape(-1), fy.reshape(-1)).reshape(fx.shape).all(1)
+        fp = ~self.collision & inwall
+        self.collision = self.collision | fp
+        terminate = terminate | fp
+        # laps, success, stuck (progress_laps)
+        self.elapsed = self.elapsed + self.dt
+        self.progress = self.progress + ds
+        lap_now = self.progress >= (self.n_laps + 1).to(F64) * L
+        lap_done = torch.where(lap_now, self.elapsed - self.last_lap, torch.full_like(L, float('nan')))
+        self.last_lap = torch.where(lap_now, self.elapsed, self.last_lap)
+        self.n_laps = self.n_laps + lap_now.to(torch.int64)
+        succ_now = (self.progress >= self.laps * L) & ~self.collision
+        self.success = self.success | succ_now
+        terminate = terminate | succ_now
+        if self.STUCK_TIME > 0:
+            chk = ~self.success & ~self.collision
+            adv = chk & (self.progress >= self.stuck_p + self.STUCK_DIST)
+            self.stuck_p = torch.where(adv, self.progress, self.stuck_p)
+            self.stuck_t = torch.where(adv, self.elapsed, self.stuck_t)
+            self.max_progress = torch.where(chk, torch.maximum(self.max_progress, self.progress), self.max_progress)
+            stk = chk & ((self.elapsed - self.stuck_t > self.STUCK_TIME) | (self.max_progress - self.progress > self.BACKWARD_DIST))
+            self.stuck = self.stuck | stk
+            self.collision = self.collision | stk
+            terminate = terminate | stk
+        self.min_wall = od['scan32'].min(1).values.to(F64)
+        self.lat_acc = self.state[:, 3] * self.state[:, 5]
+        obs = self._get_obs(idx, od)
+        rew, comps = self._reward(idx, cmd, lap_done)
+        priv = self._privileged(idx)
+        info = dict(comps)
+        info.update(success=self.success.clone(), stuck=self.stuck.clone(), hard=self.hard.clone(),
+                    lap_count=self.n_laps.clone(), track=self.tid.clone(), elapsed=self.elapsed.clone())
+        done = terminate | truncate
+        info['final_obs'], info['final_priv'] = obs, priv
+        if bool(done.any()):
+            didx = torch.nonzero(done).squeeze(1)
+            o2, p2 = self.reset(didx)
+            obs = obs.clone()
+            priv = priv.clone()
+            obs[didx] = o2
+            priv[didx] = p2
+        return obs, priv, rew, terminate, truncate, info
+
+    # ------------------------------------------------------------------ privileged episode parameters (RMA teacher)
+    EXTRINSICS = ('mu', 'a_acc', 'a_brake', 'speed_gain', 'csf', 'steer_delay', 'speed_delay', 'scale_l', 'scale_r',
+                  'steer_left_max', 'steer_right_max', 'speed_cmd_scale', 'odom_scale')
+
+    def extrinsics(self, idx=None):
+        '''[n, 13] this episode's sim2real draws, each mapped to [-1, 1] over its training range (0 = middle;
+        a fixed value without a range -> 0). Simulator-only (teacher input / adaptation target).'''
+        idx = torch.arange(self.N, device=self.device) if idx is None else idx
+        P, s2r, dt = self.P, self.s2r, self.dt
+        rng = lambda k, d: tuple(float(x) for x in s2r[k]) if k in s2r else (d, d)
+        mu0 = P['mu']
+        ranges = dict(mu=tuple(mu0 * x for x in rng('mu_scale', 1.0)), a_acc=rng('a_max', P['a_max']),
+                      a_brake=rng('a_brake', P['a_max']), speed_gain=rng('speed_gain', 10.0), csf=rng('csf_scale', 1.0),
+                      steer_delay=tuple(round(x / dt) for x in rng('steer_delay', 0.0)),
+                      speed_delay=tuple(round(x / dt) for x in rng('speed_delay', 0.0)),
+                      scale_l=rng('steer_scale_left', 1.0), scale_r=rng('steer_scale_right', 1.0),
+                      steer_left_max=rng('steer_left_max', self.max_steer), steer_right_max=rng('steer_right_max', self.max_steer),
+                      speed_cmd_scale=rng('speed_cmd_scale', 1.0),
+                      odom_scale=tuple(float(x) for x in self.obs_cfg['speed']['scale_range']))
+        vals = dict(mu=self.mu[idx], a_acc=self.a_acc[idx], a_brake=self.a_brake[idx], speed_gain=self.speed_gain[idx],
+                    csf=self.C_Sf[idx] / P['C_Sf'], steer_delay=self.steer_delay[idx].to(F64),
+                    speed_delay=self.speed_delay[idx].to(F64), scale_l=self.scale_l[idx], scale_r=self.scale_r[idx],
+                    steer_left_max=self.steer_left_max[idx], steer_right_max=self.steer_right_max[idx],
+                    speed_cmd_scale=self.speed_cmd_scale[idx], odom_scale=self.speed_scale[idx])
+        cols = []
+        for k in self.EXTRINSICS:
+            lo, hi = ranges[k]
+            mid, half = (lo + hi) / 2.0, (hi - lo) / 2.0
+            cols.append(((vals[k] - mid) / half).clamp(-1.5, 1.5) if half > 1e-9 else torch.zeros_like(vals[k]))
+        return torch.stack(cols, 1).to(F32)
+
+    # gymnasium AsyncVectorEnv-like calls used by train_ppo_s2r.py
+    def set_attr(self, name, value):
+        setattr(self, name, value)
+
+    def call(self, name, *args, **kwargs):
+        return getattr(self, name)(*args, **kwargs)
+
+    def close(self):
+        pass

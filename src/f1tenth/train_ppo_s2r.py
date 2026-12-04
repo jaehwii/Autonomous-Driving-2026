@@ -93,6 +93,15 @@ def get_args():
     p.add_argument('--eval_workers', type=int, default=8,
                    help='processes for evaluation, started while the rollout workers are alive: '
                         '16 + 8 fits the 15.5 GB WSL training PC (20 + 20 would not)')
+    p.add_argument('--gpu_envs', type=int, default=0,
+                   help='> 0: roll out in this many environments of the GPU simulator (utils/gpu_sim.py, the same '
+                        'simulator in batched torch; tools/gpu_sim_check.py) instead of --workers CPU processes, and run '
+                        'GAE and the PPO update on the GPU. Evaluation and model selection stay on the CPU simulator')
+    p.add_argument('--gpu_device', default='cuda', help='device for --gpu_envs')
+    p.add_argument('--gpu_desync', type=int, default=1000,
+                   help='--gpu_envs: before the first rollout drive this many steps unrecorded, restarting each env once at a '
+                        'random step, so the episodes are spread over their whole length (all envs start together '
+                        'otherwise: the first updates would only see the first seconds of every episode)')
     p.add_argument('--resume', action='store_true',
                    help='continue from <save_dir>/checkpoint/resume.pt (same command + --resume)')
     p.add_argument('--ckpt_every', type=int, default=5, help='updates between resume checkpoints')
@@ -367,6 +376,17 @@ def merge_sim_override(il_task, override, save_dir):
     return out
 
 
+def cpu_tree(obj):
+    '''state dicts / optimizer states with CPU tensors (files stay loadable without a GPU, as before --gpu_envs)'''
+    if torch.is_tensor(obj):
+        return obj.detach().cpu()
+    if isinstance(obj, dict):
+        return type(obj)((k, cpu_tree(v)) for k, v in obj.items())
+    if isinstance(obj, (list, tuple)):
+        return type(obj)(cpu_tree(v) for v in obj)
+    return obj
+
+
 def env_config(args):
     '''the reward / training settings every worker applies to its env (spawned workers do not see args)'''
     return dict(PROGRESS_COEFF=args.progress_coeff, COLLISION_COST=args.crash_start or args.collision_cost,
@@ -531,6 +551,11 @@ def main():
     P = F1Wrapper.PRIV_DIM
     critic = Critic(EasyDict({**args, 'obs_dim': args.obs_dim + P})).to(args.device)
     critic.initialize()
+    # --gpu_envs: networks, rollouts, GAE and updates on the GPU (files are still written with CPU tensors)
+    dev = torch.device(args.gpu_device if args.gpu_envs > 0 else 'cpu')
+    actor.to(dev)
+    teacher.to(dev)
+    critic.to(dev)
     priv_rms = RunningMeanStd('critic_priv', P)
     ret_rms = RunningMeanStd('return', 1)
     actor_params = [p for n, p in actor.named_parameters() if 'log_std' not in n]
@@ -540,6 +565,7 @@ def main():
     if args.cost_critic:                           # crash critic: discounted crash probability (0..1)
         ccritic = Critic(EasyDict({**args, 'obs_dim': args.obs_dim + P})).to(args.device)
         ccritic.initialize()
+        ccritic.to(dev)
         opt_ccritic = torch.optim.Adam(ccritic.parameters(), lr=args.critic_lr)
     retention = None
     if args.retention_weight > 0:
@@ -559,7 +585,7 @@ def main():
                           and (IL.HOLDOUT in t or os.path.basename(t)[:-4] in [m + s for m in IL.EVAL_MAPS for s in ('', '_rev')])])[:args.eval_tracks]
     uncapped = tuple(s for s in IL.EVAL_SETTINGS if s[0] >= args.max_speed)       # lap time is compared on these
     eval_settings = tuple(IL.EVAL_SETTINGS) + ((tuple(args.eval_low_caps), 'center'),) if args.eval_low_caps else tuple(IL.EVAL_SETTINGS)
-    policy = lambda: ({k: v.clone() for k, v in actor.state_dict().items()}, rms.mean.copy(), rms.var.copy())
+    policy = lambda: ({k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}, rms.mean.copy(), rms.var.copy())
     eval_args = EasyDict(args)
     eval_args.workers = args.eval_workers         # evaluation pool size (the rollout workers stay alive meanwhile)
     open_tracks = sorted(glob.glob(os.path.join(OPEN_TEST_DIR, args.open_level, '*.npz')))
@@ -741,10 +767,13 @@ def main():
                 best['families']['real'] = dict(success=il_real, res=il_real_res)
         log = [{'update': 0, 'step': 0, 'success': il_succ, 'lap': il_lap, 'worst': il_worst, 'open': il_open, 'res': il_res}]
 
-    N = args.workers
+    N = args.gpu_envs if args.gpu_envs > 0 else args.workers
     T = args.n_steps // N
+    if T < 1:
+        raise SystemExit(f'--n_steps {args.n_steps} is smaller than the number of environments {N}')
     cfg = env_config(args)
     worker_cfg = [dict(cfg) for _ in range(N)]
+    allocation = None
     if args.get('training_mix'):
         from utils.training_mix import step_budgets
         allocation = step_budgets(args.training_mix, N)
@@ -753,11 +782,38 @@ def main():
         families = [group for group, count in allocation.items() for _ in range(count)]
         for c, group in zip(worker_cfg, families):
             c['track_family'] = group
-        print(f'[PPO exact step-share workers] {allocation}; each family receives its worker fraction of rollout steps', flush=True)
-    venv = gym.vector.AsyncVectorEnv([functools.partial(make_env, args.seed * 1000 + i, worker_cfg[i]) for i in range(N)],
-                                     context='spawn')
-    obs, info = venv.reset(seed=args.seed)
-    priv = np.stack(list(info['privileged'])).astype(np.float32)
+        print(f'[PPO exact step-share {"GPU envs" if args.gpu_envs > 0 else "workers"}] {allocation}; '
+              'each family receives its worker fraction of rollout steps', flush=True)
+    if args.gpu_envs > 0:
+        # the same environments as make_env, batched on the GPU (utils/gpu_sim.py); one family per env as per worker
+        from utils.gpu_sim import GpuF1Env
+        tracks = training_tracks(cfg['open_train'], cfg['real_train'], cfg['short_train'])
+        if allocation is not None:
+            from utils.training_mix import family as track_family
+            fam_tracks = {g: [p for p in tracks if track_family(p) == g] for g in allocation}
+            for g, ps in fam_tracks.items():
+                if not ps:
+                    raise ValueError('empty PPO env family: ' + g)
+            env_family = np.concatenate([[i] * c for i, c in enumerate(allocation.values())])
+        else:
+            fam_tracks, env_family = {'all': tracks}, np.zeros(N, int)
+        reward_cfg = {k: v for k, v in cfg.items() if k not in ('open_train', 'real_train', 'short_train', 'uncapped_prob')}
+        venv = GpuF1Env(IL.get_args([]), fam_tracks, env_family, N, dev, reward=reward_cfg, mode='train', obs_noise=True,
+                        seed=args.seed, workers=max(1, min(24, os.cpu_count() or 1)))
+        venv.sl_cfg['uncapped_prob'] = cfg['uncapped_prob']
+        open_tid = torch.as_tensor(['maps_open_train' in p for p in venv.bank.paths], device=dev)
+        g_obs, g_priv = venv.reset()
+        g_ep_ret = torch.zeros(N, dtype=torch.float64, device=dev)
+        g_ep_len = torch.zeros(N, dtype=torch.int64, device=dev)
+        g_ep_speed = torch.zeros(N, dtype=torch.float64, device=dev)
+        g_disc = torch.zeros(N, dtype=torch.float64, device=dev)
+        g_desynced = False
+        obs = priv = None
+    else:
+        venv = gym.vector.AsyncVectorEnv([functools.partial(make_env, args.seed * 1000 + i, worker_cfg[i]) for i in range(N)],
+                                         context='spawn')
+        obs, info = venv.reset(seed=args.seed)
+        priv = np.stack(list(info['privileged'])).astype(np.float32)
     ep_ret, ep_len, ep_speed, done_stats = np.zeros(N), np.zeros(N, int), np.zeros(N), []
     disc_ret = np.zeros(N)                         # running discounted return, for the reward scale
     total, update = 0, 0
@@ -765,7 +821,7 @@ def main():
     actor_start = None                             # first update that trains the actor
     bc_boost = 1.0
     crash_cost = args.crash_start or args.collision_cost   # adapted after evaluations (--crash_adapt)
-    bc_dim = torch.tensor([1.0, args.bc_speed])   # BC weight per action (steering, speed)
+    bc_dim = torch.tensor([1.0, args.bc_speed], device=dev)   # BC weight per action (steering, speed)
     tstat = {}                                     # track basename -> [decayed episodes, decayed failures]
     if state is not None:
         total, update, actor_start, bc_boost = state['total'], state['update'], state['actor_start'], state['bc_boost']
@@ -783,9 +839,9 @@ def main():
         scalar = lambda v: isinstance(v, (int, float, str, bool)) or v is None
         st = dict(args={k: (list(v) if isinstance(v, (list, tuple)) else v) for k, v in args.items()
                         if scalar(v) or (isinstance(v, (list, tuple)) and all(map(scalar, v)))},
-                  actor=actor.state_dict(), critic=critic.state_dict(), teacher=teacher.state_dict(),
-                  opt_actor=opt_actor.state_dict(), opt_critic=opt_critic.state_dict(),
-                  **(dict(ccritic=ccritic.state_dict(), opt_ccritic=opt_ccritic.state_dict()) if ccritic is not None else {}),
+                  actor=cpu_tree(actor.state_dict()), critic=cpu_tree(critic.state_dict()), teacher=cpu_tree(teacher.state_dict()),
+                  opt_actor=cpu_tree(opt_actor.state_dict()), opt_critic=cpu_tree(opt_critic.state_dict()),
+                  **(dict(ccritic=cpu_tree(ccritic.state_dict()), opt_ccritic=cpu_tree(opt_ccritic.state_dict())) if ccritic is not None else {}),
                   priv_rms=(priv_rms.mean, priv_rms.var, priv_rms.count), ret_rms=(ret_rms.mean, ret_rms.var, ret_rms.count),
                   il=dict(succ=il_succ, lap=il_lap, res=il_res, worst=il_worst, open=il_open, open_res=il_open_res, short=il_short,
                           hall=il_hall, hall_res=il_hall_res,
@@ -796,6 +852,161 @@ def main():
                   done_stats=done_stats[-200:], tstat=tstat, np_rng=np.random.get_state(), torch_rng=torch.get_rng_state())
         torch.save(st, resume_path + '.tmp')
         os.replace(resume_path + '.tmp', resume_path)
+
+    KL_CHUNK = 262144
+    _base = lambda d: getattr(d, 'base_dist', d)     # Normal, or the Normal under SquashedNormal's tanh (same KL)
+
+    def kl_to_old(old_dist):
+        """mean KL(old || current actor) over S (S from the enclosing update); chunked in --gpu_envs mode"""
+        if not isinstance(old_dist, tuple):
+            return torch.distributions.kl_divergence(old_dist, actor(S)).sum(-1).mean().item()
+        loc, scale = old_dist
+        tot = 0.0
+        for i in range(0, S.shape[0], KL_CHUNK):
+            new = _base(actor(S[i:i + KL_CHUNK]))
+            old = torch.distributions.Normal(loc[i:i + KL_CHUNK], scale[i:i + KL_CHUNK])
+            tot += float(torch.distributions.kl_divergence(old, new).sum(-1).sum())
+        return tot / S.shape[0]
+
+    def gpu_rollout(crash_cost):
+        '''--gpu_envs: the rollout loop below + GAE as tensor code on the GPU. Same bookkeeping in the same order
+        (episode statistics and track failure counts per finished episode, step by step, env by env; the return
+        normalizer updated with every step's moments), returns what the update needs.'''
+        nonlocal g_obs, g_priv, g_ep_ret, g_ep_len, g_ep_speed, g_disc, total, g_desynced
+        t0 = time.time()
+        f32, f64 = torch.float32, torch.float64
+        o_mean = torch.as_tensor(rms.mean, dtype=f32, device=dev)
+        o_sd = torch.sqrt(torch.as_tensor(rms.var, dtype=f32, device=dev) + 1e-8)
+        norm = lambda o: (o - o_mean) / o_sd                          # RunningMeanStd.normalize (float32)
+        if not g_desynced and args.gpu_desync > 0:
+            # spread the episodes: drive unrecorded, each env restarted once at a random step (its episode statistics
+            # are kept, so the first finished episodes are complete)
+            restart = torch.randint(0, args.gpu_desync, (N,), device=dev)
+            for t in range(args.gpu_desync):
+                with torch.no_grad():
+                    a = actor(norm(g_obs)).sample()
+                nobs, npriv, rew, term, trunc, info = venv.step(torch.clamp(a, -1, 1))
+                done = term | trunc
+                r = torch.nonzero((restart == t) & ~done).squeeze(1)
+                if r.numel():
+                    o2, p2 = venv.reset(r)
+                    nobs, npriv = nobs.clone(), npriv.clone()
+                    nobs[r], npriv[r] = o2, p2
+                    done = done.clone()
+                    done[r] = True
+                g_ep_ret = torch.where(done, torch.zeros_like(g_ep_ret), g_ep_ret + rew)
+                g_ep_len = torch.where(done, torch.zeros_like(g_ep_len), g_ep_len + 1)
+                g_ep_speed = torch.where(done, torch.zeros_like(g_ep_speed), g_ep_speed + g_priv[:, 2].double())
+                g_disc = torch.where(done, torch.zeros_like(g_disc), g_disc * args.gamma + rew)
+                g_obs, g_priv = nobs, npriv
+            g_desynced = True
+            print(f'[gpu] episodes spread over {args.gpu_desync} steps ({args.gpu_desync * N / 1e6:.1f} M unrecorded steps, '
+                  f'{time.time() - t0:.0f} s)', flush=True)
+            t0 = time.time()
+        D = g_obs.shape[1]
+        Bt = dict(obs=torch.empty(T, N, D, dtype=f32, device=dev), nobs=torch.empty(T, N, D, dtype=f32, device=dev),
+                  priv=torch.empty(T, N, P, dtype=f32, device=dev), npriv=torch.empty(T, N, P, dtype=f32, device=dev),
+                  act=torch.empty(T, N, 2, dtype=f32, device=dev), logp=torch.empty(T, N, dtype=f32, device=dev),
+                  rew=torch.empty(T, N, dtype=f64, device=dev), done=torch.empty(T, N, dtype=torch.bool, device=dev),
+                  fail=torch.empty(T, N, dtype=torch.bool, device=dev))
+        compt = {k: torch.zeros((), dtype=f64, device=dev) for k in REWARD_KEYS}
+        ep_rows = []                                                  # per step: finished episodes' statistics
+        disc_mom = torch.empty(T, 2, dtype=f64, device=dev)          # per step: mean, var of the discounted return
+        for t in range(T):
+            with torch.no_grad():
+                dist = actor(norm(g_obs))
+                a = dist.sample()
+                logp = dist.log_prob(a).sum(-1)
+            nobs, npriv, rew, term, trunc, info = venv.step(torch.clamp(a, -1, 1))
+            done = term | trunc
+            succ = done & info['success']
+            fail = term & ~trunc & ~succ                              # only a crash cuts the value
+            for k in REWARD_KEYS:
+                compt[k] += info[k].sum()
+            g_ep_speed += g_priv[:, 2].double()
+            if bool(done.any()):
+                d = torch.nonzero(done).squeeze(1)
+                tid = info['track'][d]
+                ep_rows.append(torch.stack([
+                    torch.full_like(d, t, dtype=f64), d.double(), (g_ep_ret[d] + rew[d]), (g_ep_len[d] + 1).double(),
+                    info['lap_count'][d].double(), fail[d].double(), succ[d].double(), info['stuck'][d].double(),
+                    info['hard'][d].double(), open_tid[tid].double(), g_ep_speed[d] / (g_ep_len[d] + 1).double(),
+                    tid.double()], 1))
+            g_disc = g_disc * args.gamma + ((rew + crash_cost * fail.double()) if ccritic is not None else rew)
+            disc_mom[t, 0] = g_disc.mean()
+            disc_mom[t, 1] = g_disc.var(unbiased=False)
+            g_disc = torch.where(done, torch.zeros_like(g_disc), g_disc)
+            Bt['obs'][t], Bt['priv'][t], Bt['act'][t], Bt['logp'][t] = g_obs, g_priv, a, logp
+            Bt['rew'][t], Bt['done'][t], Bt['fail'][t] = rew, done, fail
+            Bt['nobs'][t], Bt['npriv'][t] = info['final_obs'], info['final_priv']   # the real final state at a reset
+            g_ep_ret = torch.where(done, torch.zeros_like(g_ep_ret), g_ep_ret + rew)
+            g_ep_len = torch.where(done, torch.zeros_like(g_ep_len), g_ep_len + 1)
+            g_ep_speed = torch.where(done, torch.zeros_like(g_ep_speed), g_ep_speed)
+            g_obs, g_priv = nobs, npriv
+            total += N
+        # ---- CPU-side bookkeeping, in the order of the CPU rollout
+        for m, v in disc_mom.cpu().numpy():
+            ret_rms.update_from_moments(np.array([m]), np.array([v]), N)
+        if ep_rows:
+            for r in torch.cat(ep_rows).cpu().numpy():
+                done_stats.append(dict(ret=float(r[2]), len=int(r[3]), laps=int(r[4]), crash=bool(r[5]), success=bool(r[6]),
+                                       stuck=bool(r[7]), hard=bool(r[8]), open=bool(r[9]), speed=float(r[10])))
+                v = tstat.setdefault(venv.bank.names[int(r[11])], [0.0, 0.0])          # failure-weighted track sampling
+                v[0], v[1] = 0.9 * v[0] + 1.0, 0.9 * v[1] + float(not r[6])
+        comp = {k: float(v) for k, v in compt.items()}
+        focus = float('nan')
+        if (args.track_focus > 0 and tstat) or base_w is not None:
+            w, w0, _ = track_weights(tstat, args.track_focus, base=base_w, by_group=args.focus_by_group)
+            venv.call('set_track_weights', w, w0)          # used from each env's next episode
+            ws = np.sort(np.array([v / (base_w or {}).get(k, 1.0) for k, v in w.items()]))[::-1]
+            focus = float(ws[:max(1, len(ws) // 5)].sum() / ws.sum())   # weight share of the hardest 20 % seen
+        pr = Bt['priv'].reshape(-1, P).double()
+        priv_rms.update_from_moments(pr.mean(0).float().cpu().numpy(), pr.var(0, unbiased=False).float().cpu().numpy(), pr.shape[0])
+        t_roll = time.time() - t0
+        r_scale = float(np.sqrt(ret_rms.var[0] + 1e-8)) if args.ret_norm else 1.0
+        # ---- GAE with the asymmetric critic (on normalized rewards), as the CPU path below
+        p_mean = torch.as_tensor(priv_rms.mean, dtype=f32, device=dev)
+        p_sd = torch.sqrt(torch.as_tensor(priv_rms.var, dtype=f32, device=dev) + 1e-8)
+        S = norm(Bt['obs']).reshape(T * N, D)
+        C = torch.cat([S, ((Bt['priv'] - p_mean) / p_sd).reshape(T * N, P)], 1)
+        Cn = torch.cat([norm(Bt['nobs']).reshape(T * N, D), ((Bt['npriv'] - p_mean) / p_sd).reshape(T * N, P)], 1)
+
+        def values(x, net):
+            with torch.no_grad():
+                return torch.cat([net(x[i:i + 262144]).squeeze(-1) for i in range(0, x.shape[0], 262144)]).reshape(T, N)
+
+        failf, donef = Bt['fail'].double(), Bt['done'].double()
+        rew_n = ((Bt['rew'] + crash_cost * failf) if ccritic is not None else Bt['rew']) / r_scale
+
+        def gae(r, Vt, Vn):
+            adv = torch.empty(T, N, dtype=f32, device=dev)
+            last = torch.zeros(N, dtype=f64, device=dev)
+            for t in reversed(range(T)):
+                delta = r[t] + args.gamma * (1.0 - failf[t]) * Vn[t].double() - Vt[t].double()
+                last = delta + args.gamma * args.gae * (1.0 - donef[t]) * last
+                adv[t] = last.float()
+            return adv
+
+        V, Vn = values(C, critic), values(Cn, critic)
+        adv = gae(rew_n, V, Vn)
+        ret = adv + V
+        ev = float(1.0 - (ret - V).double().var(unbiased=False) / ((ret.double().var(unbiased=False)) + 1e-8))
+        evc, RC = float('nan'), None
+        if ccritic is not None:
+            Vc, Vcn = values(C, ccritic), values(Cn, ccritic)
+            advc = gae(failf, Vc, Vcn)
+            retc = advc + Vc
+            evc = float(1.0 - (retc - Vc).double().var(unbiased=False) / (retc.double().var(unbiased=False) + 1e-8))
+            RC = retc.reshape(T * N)
+            adv = adv - (crash_cost / r_scale) * advc          # same units as a collision cost inside the reward
+        BCM = (Bt['obs'][..., -1].reshape(-1) > 0.5).float() if (args.bc_lost_off and preview_on) else None
+        A, LP, R = Bt['act'].reshape(T * N, 2), Bt['logp'].reshape(T * N), ret.reshape(T * N)
+        ADV = adv.reshape(T * N)
+        ADV = (ADV - ADV.mean()) / (ADV.std() + 1e-8)
+        del Cn
+        return dict(B=dict(priv=Bt['priv']), comp=comp, focus=focus, t_roll=t_roll, r_scale=r_scale, ev=ev, evc=evc,
+                    RC=RC, S=S, C=C, BCM=BCM, A=A, LP=LP, R=R, ADV=ADV, t0=t0)
+
     T_START = time.time()
     while update < n_updates:
         line_guidance = args.line_cost
@@ -809,99 +1020,105 @@ def main():
         from utils.line_guidance import imitation_multiplier
         imitation_guidance = imitation_multiplier(args.line_cost, line_guidance, args.anneal_imitation_with_line)
         retention_weight = args.retention_weight * imitation_guidance
-        t0 = time.time()
-        B = {k: [] for k in ('obs', 'priv', 'act', 'logp', 'rew', 'done', 'fail', 'nobs', 'npriv')}
-        comp = {k: 0.0 for k in REWARD_KEYS}
-        for _ in range(T):
-            with torch.no_grad():
-                dist = actor(torch.as_tensor(rms.normalize(obs), dtype=torch.float32))
-                a = dist.sample()
-                logp = dist.log_prob(a).sum(-1).numpy()
-            a = a.numpy()
-            nobs, rew, term, trunc, info = venv.step(np.clip(a, -1, 1))
-            npriv = np.stack(list(info['privileged'])).astype(np.float32)
-            done = term | trunc
-            # only a crash cuts the value; finishing the laps (success) is bootstrapped like a time limit
-            succ = np.array([bool(info['final_info'][i].get('success', False)) if d else False
-                             for i, d in enumerate(done)])
-            fail = term & ~trunc & ~succ
-            next_o, next_p = nobs.copy(), npriv.copy()
-            for i in range(N):
-                src = info['final_info'][i] if done[i] else {k: info[k][i] for k in REWARD_KEYS if k in info}
-                for k in REWARD_KEYS:
-                    comp[k] += float(src.get(k, 0.0))
-            ep_speed += priv[:, 2]
-            for i in np.where(done)[0]:                       # autoreset: use the real final state
-                next_o[i] = info['final_observation'][i]
-                fi = info['final_info'][i]
-                next_p[i] = fi['privileged']
-                done_stats.append(dict(ret=ep_ret[i] + rew[i], len=ep_len[i] + 1, laps=fi.get('lap_count', 0),
-                                       crash=bool(fail[i]), success=bool(succ[i]), stuck=bool(fi.get('stuck', False)),
-                                       hard=bool(fi.get('hard', False)), open='maps_open_train' in str(fi.get('track_file', '')),
-                                       speed=(ep_speed[i]) / (ep_len[i] + 1)))
-                if fi.get('track_file'):                     # failure-weighted track sampling
-                    v = tstat.setdefault(os.path.basename(fi['track_file']), [0.0, 0.0])
-                    v[0], v[1] = 0.9 * v[0] + 1.0, 0.9 * v[1] + float(not succ[i])
-            disc_ret = disc_ret * args.gamma + (rew + crash_cost * fail if ccritic is not None else rew)
-            ret_rms.update(disc_ret.reshape(-1, 1))
-            disc_ret[done] = 0.0
-            for k, v in (('obs', obs), ('priv', priv), ('act', a), ('logp', logp), ('rew', rew), ('done', done),
-                         ('fail', fail), ('nobs', next_o), ('npriv', next_p)):
-                B[k].append(np.asarray(v))
-            ep_ret = np.where(done, 0.0, ep_ret + rew)
-            ep_len = np.where(done, 0, ep_len + 1)
-            ep_speed = np.where(done, 0.0, ep_speed)
-            obs, priv = nobs, npriv
-            total += N
-        B = {k: np.stack(v) for k, v in B.items()}                 # (T, N, ...)
-        focus = float('nan')
-        if (args.track_focus > 0 and tstat) or base_w is not None:
-            w, w0, _ = track_weights(tstat, args.track_focus, base=base_w, by_group=args.focus_by_group)
-            venv.call('set_track_weights', w, w0)          # used from each env's next episode
-            ws = np.sort(np.array([v / (base_w or {}).get(k, 1.0) for k, v in w.items()]))[::-1]
-            focus = float(ws[:max(1, len(ws) // 5)].sum() / ws.sum())   # weight share of the hardest 20 % seen
-        priv_rms.update(B['priv'].reshape(-1, P))
-        t_roll = time.time() - t0
-        r_scale = float(np.sqrt(ret_rms.var[0] + 1e-8)) if args.ret_norm else 1.0
-        # with the crash critic the reward critic sees the rewards without the collision cost (fail <=> it was paid)
-        rew_n = (B['rew'] + crash_cost * B['fail'] if ccritic is not None else B['rew']) / r_scale
+        if args.gpu_envs > 0:
+            g = gpu_rollout(crash_cost)
+            B, comp, focus, t_roll, r_scale, ev, evc = g['B'], g['comp'], g['focus'], g['t_roll'], g['r_scale'], g['ev'], g['evc']
+            RC, S, C, BCM, A, LP, R, ADV, t0 = g['RC'], g['S'], g['C'], g['BCM'], g['A'], g['LP'], g['R'], g['ADV'], g['t0']
+            del g
+        else:
+            t0 = time.time()
+            B = {k: [] for k in ('obs', 'priv', 'act', 'logp', 'rew', 'done', 'fail', 'nobs', 'npriv')}
+            comp = {k: 0.0 for k in REWARD_KEYS}
+            for _ in range(T):
+                with torch.no_grad():
+                    dist = actor(torch.as_tensor(rms.normalize(obs), dtype=torch.float32))
+                    a = dist.sample()
+                    logp = dist.log_prob(a).sum(-1).numpy()
+                a = a.numpy()
+                nobs, rew, term, trunc, info = venv.step(np.clip(a, -1, 1))
+                npriv = np.stack(list(info['privileged'])).astype(np.float32)
+                done = term | trunc
+                # only a crash cuts the value; finishing the laps (success) is bootstrapped like a time limit
+                succ = np.array([bool(info['final_info'][i].get('success', False)) if d else False
+                                 for i, d in enumerate(done)])
+                fail = term & ~trunc & ~succ
+                next_o, next_p = nobs.copy(), npriv.copy()
+                for i in range(N):
+                    src = info['final_info'][i] if done[i] else {k: info[k][i] for k in REWARD_KEYS if k in info}
+                    for k in REWARD_KEYS:
+                        comp[k] += float(src.get(k, 0.0))
+                ep_speed += priv[:, 2]
+                for i in np.where(done)[0]:                       # autoreset: use the real final state
+                    next_o[i] = info['final_observation'][i]
+                    fi = info['final_info'][i]
+                    next_p[i] = fi['privileged']
+                    done_stats.append(dict(ret=ep_ret[i] + rew[i], len=ep_len[i] + 1, laps=fi.get('lap_count', 0),
+                                           crash=bool(fail[i]), success=bool(succ[i]), stuck=bool(fi.get('stuck', False)),
+                                           hard=bool(fi.get('hard', False)), open='maps_open_train' in str(fi.get('track_file', '')),
+                                           speed=(ep_speed[i]) / (ep_len[i] + 1)))
+                    if fi.get('track_file'):                     # failure-weighted track sampling
+                        v = tstat.setdefault(os.path.basename(fi['track_file']), [0.0, 0.0])
+                        v[0], v[1] = 0.9 * v[0] + 1.0, 0.9 * v[1] + float(not succ[i])
+                disc_ret = disc_ret * args.gamma + (rew + crash_cost * fail if ccritic is not None else rew)
+                ret_rms.update(disc_ret.reshape(-1, 1))
+                disc_ret[done] = 0.0
+                for k, v in (('obs', obs), ('priv', priv), ('act', a), ('logp', logp), ('rew', rew), ('done', done),
+                             ('fail', fail), ('nobs', next_o), ('npriv', next_p)):
+                    B[k].append(np.asarray(v))
+                ep_ret = np.where(done, 0.0, ep_ret + rew)
+                ep_len = np.where(done, 0, ep_len + 1)
+                ep_speed = np.where(done, 0.0, ep_speed)
+                obs, priv = nobs, npriv
+                total += N
+            B = {k: np.stack(v) for k, v in B.items()}                 # (T, N, ...)
+            focus = float('nan')
+            if (args.track_focus > 0 and tstat) or base_w is not None:
+                w, w0, _ = track_weights(tstat, args.track_focus, base=base_w, by_group=args.focus_by_group)
+                venv.call('set_track_weights', w, w0)          # used from each env's next episode
+                ws = np.sort(np.array([v / (base_w or {}).get(k, 1.0) for k, v in w.items()]))[::-1]
+                focus = float(ws[:max(1, len(ws) // 5)].sum() / ws.sum())   # weight share of the hardest 20 % seen
+            priv_rms.update(B['priv'].reshape(-1, P))
+            t_roll = time.time() - t0
+            r_scale = float(np.sqrt(ret_rms.var[0] + 1e-8)) if args.ret_norm else 1.0
+            # with the crash critic the reward critic sees the rewards without the collision cost (fail <=> it was paid)
+            rew_n = (B['rew'] + crash_cost * B['fail'] if ccritic is not None else B['rew']) / r_scale
 
-        # ---- GAE with the asymmetric critic (on normalized rewards)
-        with torch.no_grad():
-            V = value(B['obs'], B['priv']).numpy()
-            V_next = value(B['nobs'], B['npriv']).numpy()
-        adv = np.zeros((T, N), dtype=np.float32)
-        last = np.zeros(N, dtype=np.float32)
-        for t in reversed(range(T)):
-            delta = rew_n[t] + args.gamma * (1.0 - B['fail'][t]) * V_next[t] - V[t]
-            last = delta + args.gamma * args.gae * (1.0 - B['done'][t]) * last
-            adv[t] = last
-        ret = adv + V
-        ev = float(1.0 - np.var(ret - V) / (np.var(ret) + 1e-8))      # before this update: how well it predicts
-        evc, RC = float('nan'), None
-        if ccritic is not None:
+            # ---- GAE with the asymmetric critic (on normalized rewards)
             with torch.no_grad():
-                Vc = value(B['obs'], B['priv'], ccritic).numpy()
-                Vc_next = value(B['nobs'], B['npriv'], ccritic).numpy()
-            advc = np.zeros((T, N), dtype=np.float32)
+                V = value(B['obs'], B['priv']).numpy()
+                V_next = value(B['nobs'], B['npriv']).numpy()
+            adv = np.zeros((T, N), dtype=np.float32)
             last = np.zeros(N, dtype=np.float32)
             for t in reversed(range(T)):
-                delta = B['fail'][t] + args.gamma * (1.0 - B['fail'][t]) * Vc_next[t] - Vc[t]
+                delta = rew_n[t] + args.gamma * (1.0 - B['fail'][t]) * V_next[t] - V[t]
                 last = delta + args.gamma * args.gae * (1.0 - B['done'][t]) * last
-                advc[t] = last
-            retc = advc + Vc
-            evc = float(1.0 - np.var(retc - Vc) / (np.var(retc) + 1e-8))
-            RC = torch.as_tensor(retc.reshape(T * N), dtype=torch.float32)
-            adv = adv - (crash_cost / r_scale) * advc         # same units as a collision cost inside the reward
-        flat = lambda x: torch.as_tensor(x.reshape(T * N, *x.shape[2:]), dtype=torch.float32)
-        S = flat(rms.normalize(B['obs']))
-        # BC mask: 1 = imitate the teacher on this step (--bc_lost_off: not where the preview is invalid; the
-        # valid flag is the last observation entry of a preview policy, utils/observation.make_observation)
-        BCM = (flat(B['obs'][..., -1:])[:, 0] > 0.5).float() if (args.bc_lost_off and preview_on) else None
-        C = flat(np.concatenate([rms.normalize(B['obs']), priv_rms.normalize(B['priv'])], axis=-1))
-        A, LP, R = flat(B['act']), flat(B['logp']), flat(ret)
-        ADV = flat(adv)
-        ADV = (ADV - ADV.mean()) / (ADV.std() + 1e-8)
+                adv[t] = last
+            ret = adv + V
+            ev = float(1.0 - np.var(ret - V) / (np.var(ret) + 1e-8))      # before this update: how well it predicts
+            evc, RC = float('nan'), None
+            if ccritic is not None:
+                with torch.no_grad():
+                    Vc = value(B['obs'], B['priv'], ccritic).numpy()
+                    Vc_next = value(B['nobs'], B['npriv'], ccritic).numpy()
+                advc = np.zeros((T, N), dtype=np.float32)
+                last = np.zeros(N, dtype=np.float32)
+                for t in reversed(range(T)):
+                    delta = B['fail'][t] + args.gamma * (1.0 - B['fail'][t]) * Vc_next[t] - Vc[t]
+                    last = delta + args.gamma * args.gae * (1.0 - B['done'][t]) * last
+                    advc[t] = last
+                retc = advc + Vc
+                evc = float(1.0 - np.var(retc - Vc) / (np.var(retc) + 1e-8))
+                RC = torch.as_tensor(retc.reshape(T * N), dtype=torch.float32)
+                adv = adv - (crash_cost / r_scale) * advc         # same units as a collision cost inside the reward
+            flat = lambda x: torch.as_tensor(x.reshape(T * N, *x.shape[2:]), dtype=torch.float32)
+            S = flat(rms.normalize(B['obs']))
+            # BC mask: 1 = imitate the teacher on this step (--bc_lost_off: not where the preview is invalid; the
+            # valid flag is the last observation entry of a preview policy, utils/observation.make_observation)
+            BCM = (flat(B['obs'][..., -1:])[:, 0] > 0.5).float() if (args.bc_lost_off and preview_on) else None
+            C = flat(np.concatenate([rms.normalize(B['obs']), priv_rms.normalize(B['priv'])], axis=-1))
+            A, LP, R = flat(B['act']), flat(B['logp']), flat(ret)
+            ADV = flat(adv)
+            ADV = (ADV - ADV.mean()) / (ADV.std() + 1e-8)
 
         # ---- schedules
         update += 1
@@ -917,12 +1134,19 @@ def main():
 
         # ---- update (the noise schedule moves after it: the ratios must use the std the rollout used)
         with torch.no_grad():
-            old_dist = actor(S)
+            if args.gpu_envs > 0:
+                # big GPU batches: the old policy's base Normal kept as parameters, KL evaluated in chunks
+                # (the whole-batch forward pass of the CPU path needs several GB of activations at 3 M samples)
+                _od = [actor(S[i:i + KL_CHUNK]) for i in range(0, S.shape[0], KL_CHUNK)]
+                old_dist = (torch.cat([_base(d).loc for d in _od]), torch.cat([_base(d).scale for d in _od]))
+                del _od
+            else:
+                old_dist = actor(S)
         kl, clip_frac, n_mb = 0.0, 0.0, 0
         retention_sum, retention_steps = 0., 0
         guard_rejected, guard_attempted_kl = False, 0.0
         for ep in range(args.epochs):
-            perm = torch.randperm(T * N)
+            perm = torch.randperm(T * N, device=dev)
             for i in range(0, T * N, args.minibatch):
                 idx = perm[i:i + args.minibatch]
                 closs = ((critic(C[idx]).squeeze(-1) - R[idx]) ** 2).mean()
@@ -967,7 +1191,7 @@ def main():
                 opt_actor.step()
                 if args.kl_guard == 'minibatch_rollback':
                     with torch.no_grad():
-                        guard_attempted_kl = torch.distributions.kl_divergence(old_dist, actor(S)).sum(-1).mean().item()
+                        guard_attempted_kl = kl_to_old(old_dist)
                     if not np.isfinite(guard_attempted_kl) or guard_attempted_kl > args.max_kl:
                         actor.load_state_dict(guard_before[0])
                         opt_actor.load_state_dict(guard_before[1])
@@ -980,7 +1204,7 @@ def main():
                         break
             if not warm:
                 with torch.no_grad():
-                    kl = torch.distributions.kl_divergence(old_dist, actor(S)).sum(-1).mean().item()
+                    kl = kl_to_old(old_dist)
                 if guard_rejected or kl > args.max_kl:
                     break
         clip_frac = clip_frac / max(1, n_mb)
@@ -991,7 +1215,7 @@ def main():
         mean = lambda k: float(np.mean([d.get(k, 0.0) for d in recent])) if recent else float('nan')
         steps_b = T * N
         rc = {k: comp[k] / steps_b for k in REWARD_KEYS}
-        std = np.exp(actor.log_std.detach().numpy())
+        std = np.exp(actor.log_std.detach().cpu().numpy())
         row = dict(update=update, step=total, warm=warm, ev=ev, ev_crash=evc, kl=kl, clip_frac=clip_frac, bc_w=bc_w, lr=lr,
                    std_steer=float(std[0]), std_speed=float(std[1]), critic_loss=float(closs.item()), ret_scale=r_scale,
                    ep_return=mean('ret'), ep_laps=mean('laps'), crash_rate=mean('crash'), success_rate=mean('success'),
@@ -1005,7 +1229,7 @@ def main():
         if retention is not None:
             row.update(retention_loss=retention_sum / max(1, retention_steps),
                        retention_weight=retention_weight, retention_minibatches=retention_steps)
-        slip=np.abs(B['priv'][...,5])
+        slip=np.abs(B['priv'][...,5]) if not torch.is_tensor(B['priv']) else B['priv'][...,5].abs().double().cpu().numpy()
         row.update(slip_rms_rad=float(np.sqrt(np.mean(slip**2))),slip_abs_p99_rad=float(np.quantile(slip,.99)))
         sub_crash = lambda key: (float(np.mean([d['crash'] for d in recent if d.get(key)]))
                                  if any(d.get(key) for d in recent) else float('nan'))
@@ -1120,20 +1344,20 @@ def main():
                            f' = {"fixed" if args.crash_target_succ > 0 else ("best saved" if args.crash_target == "best" else "IL")}'
                            + (' | worst-case / open-space below IL' if gates_bad else '') + ')', color='yellow', bold=True)
             row['collision_cost'] = crash_cost
-            torch.save({'actor': actor.state_dict(), 'critic': critic.state_dict(),
-                        **({'ccritic': ccritic.state_dict()} if ccritic is not None else {})},
+            torch.save(cpu_tree({'actor': actor.state_dict(), 'critic': critic.state_dict(),
+                                 **({'ccritic': ccritic.state_dict()} if ccritic is not None else {})}),
                        f'{args.save_dir}/checkpoint/model_{total}.pt')
             if better:
                 best = dict(succ=succ, res=res, name=f'update {update}')
                 if args.family_select:
                     best['families'] = families
                 os.makedirs(f'{args.save_dir}/sim2real', exist_ok=True)
-                torch.save(actor, f'{args.save_dir}/sim2real/actor.pt')
+                torch.save(copy.deepcopy(actor).cpu(), f'{args.save_dir}/sim2real/actor.pt')     # the car loads this module
                 rms.save(f'{args.save_dir}/sim2real')
                 rms.save(args.save_dir)
                 RunningMeanStd('agent_reward', 1).save(f'{args.save_dir}/sim2real')
-                torch.save({'actor': actor.state_dict(), 'critic': critic.state_dict(),
-                        **({'ccritic': ccritic.state_dict()} if ccritic is not None else {})}, f'{args.save_dir}/checkpoint/model.pt')
+                torch.save(cpu_tree({'actor': actor.state_dict(), 'critic': critic.state_dict(),
+                                     **({'ccritic': ccritic.state_dict()} if ccritic is not None else {})}), f'{args.save_dir}/checkpoint/model.pt')
         with open(f'{args.save_dir}/train_log.pkl', 'wb') as f:
             pickle.dump(log, f)
         if update % args.ckpt_every == 0 or update == n_updates or 'eval_success' in row:
