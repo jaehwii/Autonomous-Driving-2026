@@ -15,21 +15,25 @@ import select
 import sys
 import time
 
-CENTER = 0.567      # steering_angle_to_servo_offset in vesc.yaml (11/24; was 0.558)
+CENTER = 0.5        # steering_angle_to_servo_offset in vesc.yaml (12/04, servo link re-adjusted; was 0.567)
 # (servo value, label, questions); questions: 'more' = moved further than the previous value,
 # 'gap' = gap left to the mechanical stop, 'buzz' = servo straining / buzzing, 'cm' = stick tip offset
+# 12/04: 12 of 13 VESC fault-4 events came with the servo at 0.0 / 1.0 -> where does each wheel hit its stop?
 SEQUENCE = [
     (CENTER, 'center', []),
-    (0.80, 'left 0.80', ['cm']),
-    (0.90, 'left 0.90', ['more', 'cm']),
-    (0.95, 'left 0.95', ['more', 'cm']),
-    (1.00, 'left 1.00 (END)', ['more', 'gap', 'buzz', 'cm']),
+    (0.85, 'left 0.85', ['gap', 'buzz']),
+    (0.90, 'left 0.90', ['more', 'gap', 'buzz']),
+    (0.93, 'left 0.93', ['more', 'gap', 'buzz']),
+    (0.96, 'left 0.96', ['more', 'gap', 'buzz']),
+    (0.98, 'left 0.98', ['more', 'gap', 'buzz']),
+    (1.00, 'left 1.00 (END)', ['more', 'gap', 'buzz']),
     (CENTER, 'center', []),
-    (0.30, 'right 0.30', ['cm']),
-    (0.15, 'right 0.15', ['more', 'cm']),
-    (0.061, 'right 0.061 (current right max)', ['more', 'gap', 'buzz', 'cm']),
-    (0.03, 'right 0.03', ['more', 'cm']),
-    (0.00, 'right 0.00 (END)', ['more', 'gap', 'buzz', 'cm']),
+    (0.15, 'right 0.15', ['gap', 'buzz']),
+    (0.10, 'right 0.10', ['more', 'gap', 'buzz']),
+    (0.07, 'right 0.07', ['more', 'gap', 'buzz']),
+    (0.04, 'right 0.04', ['more', 'gap', 'buzz']),
+    (0.02, 'right 0.02', ['more', 'gap', 'buzz']),
+    (0.00, 'right 0.00 (END)', ['more', 'gap', 'buzz']),
     (CENTER, 'center', []),
 ]
 # --quick: only the two open questions (left end gap, right end strain)
@@ -96,12 +100,10 @@ def main():
             print('두 가지만 봅니다: 왼쪽 끝에서 스토퍼와의 틈, 오른쪽 끝에서 서보 소리.')
             print('y/n 질문은 y 또는 n을 입력해야 다음으로 넘어가요.')
         else:
-            print('앞바퀴 바깥면에 긴 막대(자)를 붙이고, 막대 끝 아래 종이에 위치를 표시하세요.')
-            stick, _ = ask('막대 길이는 바퀴 중심에서 끝까지 몇 cm? (숫자, 모르면 Enter)', CENTER, False)
-            out.write(f'stick_cm: {stick}\n')
-            print(f'지금 중앙({CENTER:.3f})입니다. 막대 끝 위치를 종이에 표시하세요.')
+            print('값마다: 바퀴가 이전보다 더 꺾였는지, 스토퍼와 틈이 남았는지, 서보가 "지잉" 버티는지 답해 주세요.')
+            print(f'지금 중앙({CENTER:.3f})입니다.')
         for i, (v, label, qs) in enumerate(seq):
-            end = 'END' in label or '0.061' in label
+            end = 'END' in label or v >= 0.96 or v <= 0.04      # near the ends: back to center after END_HOLD
             print(f'\n[{i + 1}/{len(seq)}] 서보 {v:.3f}  ({label})')
             ans = {}
             if not qs:
