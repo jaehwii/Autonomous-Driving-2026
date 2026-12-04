@@ -80,4 +80,5 @@ p39 설정(`agent_preview_p39ramp.yaml`)은 3.0 → +0.5/랩 → 8.0, 왼쪽 배
 - `run_1204_1630`은 42분짜리 세션이라 `scan.npz`(196 MB)가 GitHub 한도(100 MB)를 넘어서 빼고 올림. 원본은 차 `~/bags/run_1204_1630`.
 - `run_1204_1740`, `run_1204_1954`, `run_1204_2304`까지 모두 추출해서 올림.
 - 마지막 주행 직후 VESC 고장 기록: `logs/vesc_faults_1204_end.txt` (SSH로 차에서 읽음, `tools/vesc_terminal.py /dev/sensors/vesc faults`).
+- VESC Tool 스크린샷(속도 PID 계단 시험 등, `PID setting` 폴더): `vesc/pid_screenshots_1203_1204/`.
 - VESC 고장 기록: `logs/vesc_faults_1204_2014.txt`. 서보 한계 시험 결과: `logs/servo_range_1204/`.
