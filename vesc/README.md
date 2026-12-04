@@ -38,3 +38,12 @@ VESC에서 직접 읽음: `vesc_tool_7.00 --offscreen --vescPort /dev/ttyACM0 --
 - Protection unchanged: motor current +30 / -30 A, battery +60 / -20 A, absolute max 80 A, battery cut 10 / 8 V, cells 3 (battery is 4S).
 - Braking in the RMA runs (1723-1741): motor current only -4 A median / -15..-18 A min while the car runs 0.6 m/s above
   the command -> next: try speed Kp 0.008, 0.010 with the straight speed test (drive_session.sh --speed), protection unchanged.
+
+## 12/04 21:38 (read from the original VESC, serial 301, off the car on USB only): `vesc6_1204_2138_*.xml`
+- Bench: speed step 9000 -> 6000 erpm faults (ABS over current) every time; brake current 5 A / 10 A alone faults too;
+  PID changes (Kd 0, Kp 0.004) did not help -> not the speed PID. Fault record on the car (logs/vesc_faults_1204_2014.txt):
+  -126 A, duty -0.95 at +4131 erpm.
+- FOC detected again: R 7.82 mOhm, L 0.86 uH, flux 1.009 mWb, observer gain 9.82e8 (17:55: 7.8 / 0.88 / 0.880 / 1.29e9).
+- **Allow Braking is OFF** (set for a bench test) -- must be ON before driving (no braking otherwise).
+- PID 0.006 / 0.006 / 0.0002 and the protection limits unchanged; app config unchanged.
+- PC could not enumerate the VESC (USB error -71) while it was wired in the car; off the car (USB only) it connected.
