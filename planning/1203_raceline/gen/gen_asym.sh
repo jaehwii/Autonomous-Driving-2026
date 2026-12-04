@@ -1,7 +1,8 @@
 #!/bin/bash
 # 12/05: MLTS with per-side curvature from the 12/04 car (servo link changed): left 1.11 = R 0.90 m, right 1.05 = R 0.95 m;
 #   accel / brake of the 12/04 car (4.3 / 4.5). 12/04 version: left 1.05, right 1.30, brake 3.0.
-#   gen_asym.sh LIST SET DELTA     clearance = family base + DELTA; tracks without a line are retried at -0.05
+#   gen_asym.sh LIST SET DELTA     clearance = family base + DELTA; tracks without a line are retried at -0.05 / -0.10 /
+#   -0.15 (>= 0.25 m); still none -> no file in the set, listed in fail_SET.txt (12/05: never the old line)
 set -u
 LIST=$(realpath $1); SET=$2; DELTA=$3
 cd ~/projects/raceline_ext/wt1201
@@ -23,13 +24,21 @@ for d in $(xargs -n1 dirname < $LIST | sort -u); do
   esac
   cl=$(python3 -c "print(round($base+$DELTA,2))")
   run $d $cl $(grep "^$d/[^/]*$" $LIST | sed "s|^|$S/|")
-  miss=$(~/venv/mlts/bin/python -c "
-import numpy as np,sys
+  missing() { ~/venv/mlts/bin/python -c "
+import numpy as np,os
 for r in open('$LIST'):
     r=r.strip()
     if not r.startswith('$d/') or '/' in r[len('$d/'):]: continue
-    z=np.load('$O/'+r,allow_pickle=True)
-    if str(z.get('raceline_source',''))!='mlts_1203': print('$S/'+r)")
-  [ -n "$miss" ] && run $d $(python3 -c "print(round($cl-0.05,2))") $miss
+    f='$O/'+r
+    if not os.path.exists(f) or str(np.load(f,allow_pickle=True).get('raceline_source',''))!='mlts_1203': print('$S/'+r)"; }
+  # 12/05: no old line as a fallback (its radius is tighter than the car's): retry at -0.05 / -0.10 / -0.15 clearance
+  # (not below 0.25 m), then delete the copy of the stored line and list the track in $G/fail_$SET.txt
+  for dd in 0.05 0.10 0.15; do
+    miss=$(missing); [ -z "$miss" ] && break
+    c2=$(python3 -c "print(round($cl-$dd,2))")
+    python3 -c "import sys; sys.exit(0 if $c2 >= 0.249 else 1)" || break
+    run $d $c2 $miss
+  done
+  for f in $(missing); do r=${f#$S/}; rm -f $O/$r; echo $r >> $G/fail_$SET.txt; echo "  FAILED (removed) $r"; done
 done
 echo "== done $(date +%T)"
