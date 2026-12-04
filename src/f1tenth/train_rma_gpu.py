@@ -155,6 +155,12 @@ def all_map_families():
         short=[p for p in g('maps_short/*.npz') if not short_hold(p)],
         real=sorted(glob.glob(os.path.join(roots[1], 'maps_real', '*.npz')) + glob.glob(os.path.join(roots[1], 'maps_real', 'Qualify1202_variants', '*.npz'))),
         style=sorted(glob.glob(os.path.join(roots[1], 'maps_style_1203', '*', 'train', '*.npz'))))
+    # (12/05) F1_MAP_MAX=n: at most n tracks per family, evenly spread over the sorted list (an 8 GB GPU / 16 GB PC
+    # holds ~650 tracks: 688 tracks = 2.2 GB of grids)
+    cap = int(os.environ.get('F1_MAP_MAX', '0') or 0)
+    if cap > 0:
+        fam = {k: [v[int(i)] for i in np.linspace(0, len(v) - 1, cap).round()] if len(v) > cap else v
+               for k, v in fam.items()}
     return {k: [os.path.abspath(p) for p in v] for k, v in fam.items()}
 
 
@@ -186,7 +192,8 @@ def make_train_env(args, N, device, seed, bank=None, ra=None):
         fams, env_family = {'all': tracks}, np.zeros(N, int)
     rw = {k: v for k, v in cfg.items() if k not in ('open_train', 'real_train', 'short_train', 'uncapped_prob')}
     env = GpuF1Env(IL.get_args([]), fams, env_family, N, device, reward=rw, mode='train', obs_noise=True, seed=seed,
-                   bank=bank, workers=max(1, min(24, os.cpu_count() or 1)))
+                   bank=bank, workers=int(os.environ.get('F1_SIM_WORKERS', 0)) or max(1, min(24, os.cpu_count() or 1)))
+    # (12/05) F1_SIM_WORKERS: track-loading processes (~0.5 GB each; 24 ran a 16 GB PC out of memory)
     env.sl_cfg['uncapped_prob'] = cfg['uncapped_prob']
     return env
 
@@ -226,7 +233,7 @@ class GpuEvaluator:
         pv = get_obs_config(IL.get_args([]))['preview']
         self.bank = GpuTrackBank(paths, pv if pv['enabled'] else None,
                                  None if pv['enabled'] else get_preview_config({'track_preview': {'enabled': True}}),
-                                 device, workers=max(1, min(24, os.cpu_count() or 1)), verbose=False)
+                                 device, workers=int(os.environ.get('F1_SIM_WORKERS', 0)) or max(1, min(24, os.cpu_count() or 1)), verbose=False)
         print('[eval sets] ' + ', '.join(f'{k}: {len(v[0])} tracks x {len(v[2])} ({v[1]})' for k, v in self.sets.items()), flush=True)
 
     def run(self, act_fn, need_hist=0):

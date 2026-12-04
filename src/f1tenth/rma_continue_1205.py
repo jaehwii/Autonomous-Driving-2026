@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+'''
+12/05: RMA9 continued (A-RMA adapt phase) on the simulator matched to the 12/04 car. Prints the train_rma_gpu.py
+command (RMA9's saved options + the overrides below); it starts nothing.
+
+    cd src/f1tenth
+    python3 rma_continue_1205.py --name rma --algo_idx 10 [--maps ROOT1:ROOT2] [--steps 150e6] > cmd.sh
+
+Overrides vs RMA9 (results/rma/9/backup/rma_args_adapt.json):
+    sim_override  configs/task/sim_override_1204_car.yaml (12/04 car: steering lock, accel / brake, jerk, plan, gains)
+    line_cost 2   (RMA9 10) and bc_start 0.1 (RMA9 0.5): a continued run starts with weak pulls toward the race line
+                  and the expert, so RMA9 is not dragged back to the expert's driving in the first ~5 M steps
+                  (both decay to 0 within line_cost_decay_updates x n_steps = 120 x 44000 = 5.3 M steps as before)
+    teacher / student checkpoints: results/rma/9/adapt/eval302M.pt (pi and phi of RMA9)
+    gpu_envs 16384 (RTX 5060 Ti 8 GB: 32768 is slower), checkpoints / evaluation every 15 M steps
+Environment for the 8 GB GPU / 16 GB PC: F1_MAP_MAX=100 (tracks per family), F1_SIM_WORKERS=4.
+'''
+import argparse
+import json
+import re
+
+OVERRIDES = dict(
+    phase='adapt', sim_override='configs/task/sim_override_1204_car.yaml',
+    teacher_ckpt='results/rma/9/adapt/eval302M.pt', student_ckpt='results/rma/9/adapt/eval302M.pt',
+    il='imitation/17init', init='ppo_s2r/39w60',
+    line_cost=2.0, bc_start=0.1,
+    gpu_envs=16384, eval_every_steps=15e6)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--name', default='rma')
+    ap.add_argument('--algo_idx', type=int, required=True)
+    ap.add_argument('--steps', type=float, default=150e6)
+    ap.add_argument('--maps', default='', help='F1_MAP_ROOTS (two roots, ":"-separated); empty = installation + installation_1203')
+    ap.add_argument('--map_max', type=int, default=100)
+    a = ap.parse_args()
+    args = json.load(open('results/rma/9/backup/rma_args_adapt.json'))
+    args.update(OVERRIDES, name=a.name, algo_idx=a.algo_idx, rma_steps=a.steps)
+    src = open('train_rma_gpu.py').read() + open('train_ppo_s2r.py').read()
+    flags = set(re.findall(r"add_argument\('--([a-zA-Z0-9_]+)'", src))
+    store_true = set(re.findall(r"add_argument\('--([a-zA-Z0-9_]+)'[^)]*store_true", src))
+    out = []
+    for k, v in args.items():
+        # crash_target: defined by both parsers (the saved value is train_ppo_s2r's); save_dir / device: derived
+        if k not in flags or v is None or v == '' or k in ('save_dir', 'device', 'crash_target'):
+            continue
+        if k in store_true:
+            if v:
+                out.append(f'--{k}')
+            continue
+        out += [f'--{k}', str(int(v) if isinstance(v, bool) else v)]
+    env = f'F1_MAP_MAX={a.map_max} F1_SIM_WORKERS=4' + (f' F1_MAP_ROOTS={a.maps}' if a.maps else '')
+    print(f'{env} python -u train_rma_gpu.py ' + ' '.join(out))
+
+
+if __name__ == '__main__':
+    main()
