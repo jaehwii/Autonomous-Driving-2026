@@ -805,6 +805,7 @@ def train_teacher(args, ra, env, evaluator, base, enc, ref, norm, preview_on, de
             if phi is not None:                     # a student checkpoint (pi + phi) for the recorders / deployment
                 ck.update(phi=phi.state_dict(), phi_module=copy.deepcopy(phi).cpu(), hist=ra.hist, z_dim=Z_DIM)
             torch.save(ck, f'{args.save_dir}/{out_dir}/last.pt')
+            torch.save(ck, f'{args.save_dir}/{out_dir}/eval{total / 1e6:.0f}M.pt')   # (12/05) every evaluated checkpoint (~6 MB) for the selection
             if better:
                 best = dict(ev=ev_, score=score, name=f'{total / 1e6:.0f} M')
                 torch.save(ck, f'{args.save_dir}/{out_dir}/best.pt')
