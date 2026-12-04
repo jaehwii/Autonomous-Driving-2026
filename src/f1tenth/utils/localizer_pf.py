@@ -89,7 +89,7 @@ class ParticleLocalizer(ScanLocalizer):
         max_range=10.0,        # [m] UST-10LX
         z_hit=0.85, z_short=0.10, z_max=0.025, z_rand=0.025,   # SynPF pf2_params.yaml
         sigma_hit=0.10, lambda_short=0.25, squash=2.2,
-        a1=0.6, a2=0.015, a3=0.5, a4=0.1, lam_thresh=0.1,      # 'tum' motion model (SynPF: 0.5, 0.015, 1.0, 0.1, 0.1; a3 halved for 40 Hz updates)
+        a1=0.6, a2=0.015, a3=0.25, a4=0.1, lam_thresh=0.1,     # 'tum' motion model (SynPF: 0.5, 0.015, 1.0, 0.1, 0.1). a3 0.5 -> 0.25 (12/05, tools/pf_offline_eval.py on 5 runs of 12/04 x 3 seeds: jumps 109 -> 45, stuck 67 -> 38, high-speed lag p10 0.78 -> 0.88; wheel speed agrees with the PF to 1 %)
         yaw_scale=(0.45, 1.1),  # odom yaw x U(...) per particle at speed: the car turns 1/1.8 of v tan(steer)/L (12/02)
         yaw_scale_v=1.5,        # [m/s] below this speed the odom yaw is used as is
         off_track=0.01,         # weight factor of particles on non-free cells
