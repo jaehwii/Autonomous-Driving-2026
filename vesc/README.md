@@ -30,3 +30,11 @@ VESC에서 직접 읽음: `vesc_tool_7.00 --offscreen --vescPort /dev/ttyACM0 --
 (VESC Tool → File → Load Motor Configuration XML → Write Motor Configuration).
 보호 설정(전류 한계, Absolute Max)은 바꾸지 않습니다. 수업 매뉴얼: Motor Current Max 변경 금지.
 자세한 내용: `src/f1tenth/CAR_RESULTS_1126.md` 0절, 2-5절.
+
+## 12/04 17:55 (read from the VESC): `vesc6_1204_mcconf.xml`, `vesc6_1204_appconf.xml`
+- Speed PID back to the 11/26 values (user, 12/04 morning): Kp 0.006, Ki 0.006, Kd 0.0002, Kd filter 0.1, min ERPM 500,
+  braking on. The 12/03 values (0.0009 / 0.0005 / 0.0001) gave crawling in corners then 4-6 m/s surges (run_1204_1421-1439).
+- FOC detected again: R 7.8 mOhm, L 0.88 uH, flux 0.880 mWb, observer 1.29e9, current Kp 0.0018 / Ki 15.6 (12/03: 8.12 / 0.96 / 0.883 / 1.28e9).
+- Protection unchanged: motor current +30 / -30 A, battery +60 / -20 A, absolute max 80 A, battery cut 10 / 8 V, cells 3 (battery is 4S).
+- Braking in the RMA runs (1723-1741): motor current only -4 A median / -15..-18 A min while the car runs 0.6 m/s above
+  the command -> next: try speed Kp 0.008, 0.010 with the straight speed test (drive_session.sh --speed), protection unchanged.
