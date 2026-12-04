@@ -24,8 +24,8 @@
     speed_max: 30000.0
     position_min: 0.0
     position_max: 0.0
-    servo_min: 0.0    # 12/04: link re-adjusted (straight at 0.5, was 0.567): the right stop moved to ~0.0; use the full range (was 0.06)
-    servo_max: 1.0
+    servo_min: 0.02   # 12/04 servo range check (logs/servo_range_1204): right wheel still turns at 0.02, not at 0.00 (servo strains there; 12 of 13 VESC fault-4 events had the servo at an end)
+    servo_max: 0.96   # 12/04 servo range check: left wheel turns up to 0.96 (2nd run; 1st run: 0.90), not at 0.98 / 1.00
 
 # No longer needed, all parameters are shared
 # ackermann_to_vesc_node:

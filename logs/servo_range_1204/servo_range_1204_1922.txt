@@ -1,0 +1,15 @@
+servo 0.500 | center | 
+servo 0.850 | left 0.85 | gap=y | buzz=y
+servo 0.900 | left 0.90 | more=y | gap=y | buzz=y
+servo 0.930 | left 0.93 | more=y | gap=y | buzz=y
+servo 0.960 | left 0.96 | more=y | gap=y | buzz=y
+servo 0.980 | left 0.98 | more=n | gap=y | buzz=y
+servo 1.000 | left 1.00 (END) | more=n | gap=y | buzz=y
+servo 0.500 | center | 
+servo 0.150 | right 0.15 | gap=y | buzz=y
+servo 0.100 | right 0.10 | more=y | gap=y | buzz=y
+servo 0.070 | right 0.07 | more=y | gap=y | buzz=y
+servo 0.040 | right 0.04 | more=y | gap=y | buzz=y
+servo 0.020 | right 0.02 | more=y | gap=y | buzz=n
+servo 0.000 | right 0.00 (END) | more=n | gap=y | buzz=y
+servo 0.500 | center | 
