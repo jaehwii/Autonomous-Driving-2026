@@ -25,7 +25,7 @@ agent_node:
     # trained with 6 / 10. 6 / 6 (1731: 2 faults), 6 / 4 braked too late (1741), 6 / 6 + jerk 40: 0 faults (1838) ->
     # 6 / 10 + jerk 40 (decel was capped by the slew, not the VESC).
     speed_slew_up: 6.0
-    speed_slew_down: 6.0     # 12/04: faults per minute by decel limit: 6 (+jerk 40) 0-0.9, 9-10 1.6-3.5 (runs 1731-1934); 8: 2.0 / min (1940); 7: 1 in 39 s (1947); back to 6 (user)
+    speed_slew_down: 4.0     # 12/04: faults per minute by decel limit: 6 (+jerk 40) 0-0.9, 9-10 1.6-3.5 (runs 1731-1934); 8: 2.0 / min (1940); 7: 1 in 39 s (1947); 6: 2 faults in 135 s (2001); 4 for a long run (user)
     # 12/04: braking-side jerk limit [m/s^3] (utils/observation.py apply_speed_jerk): braking builds up from 0 to -6 m/s per s
     # in ~0.15 s instead of jumping from +6 to -6 (fault 4 at drive -> brake). Acceleration untouched. 0 = off
     speed_jerk: 40.0
