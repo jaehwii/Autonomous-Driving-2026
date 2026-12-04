@@ -111,6 +111,23 @@ class ParticleLocalizer(ScanLocalizer):
                                 # (13.8-14.0, -3.0) for 1.2-1.6 s while the car moved 2-3 m: 1731 / 1741 / 1838 / 1848
                                 # crashes) -> dead-reckon from the pose at the window start with the odom and redraw
                                 # the particles there. 0 = off
+        stuck_test=True,        # (12/05) the stuck check compares the scan at the filter pose and at the dead-reckoned
+                                # pose (beam model, stuck_beams beams, both refined by ICP) and moves only when the
+                                # dead-reckoned one fits clearly better (stuck_margin). Off: always trust the odometry,
+                                # which pushed correct poses forward when the wheels spun against a wall (1731 113.9 s)
+        stuck_beams=180,
+        stuck_yaw_scales=(1.0, 0.8, 0.6),
+        stuck_margin=3.0,       # [squashed log-likelihood units] the dead-reckoned pose must win by this
+        inject_odom=0.05,       # (12/05) share of particles redrawn each step around the pose dead-reckoned from
+                                # stuck_window steps ago (a local second hypothesis the scan can pick). 0 = off
+        confirm_path=1.0,       # (12/05) after a re-find: valid only once the odometry moved this far [m] with the
+                                # re-found pose moving the same way (else lost again), and every scan explained
+                                # >= confirm_explained. 0 = old behaviour (confirm_local scans only)
+                                # 12/05 offline, 13 car logs x 5 seeds, Jetson timing (tools/pf_eval_gt.py, reference
+                                # tools/pf_gt_reference.py): valid-but-> 1 m off 5.2 -> 2.1 %, > 0.5 m 6.3 -> 3.3 %,
+                                # jumps 10.2 -> 4.3 per run, valid 93.3 -> 88.7 % (the drop is mostly run 1947, which
+                                # started against a wall; its old 'valid' was 21 % wrong)
+        confirm_explained=0.75,
         seed=0)
 
     def __init__(self, map_dir, laser_x=0.13, **cfg):
@@ -127,6 +144,8 @@ class ParticleLocalizer(ScanLocalizer):
         self.pf_stats = dict(ms=[], stuck=0)
         self.stamp, self.last_stamp = None, None     # scan time, set by the caller (CarPreview.features) if known
         self.track = []                              # (odom, pose) of the last filter steps (stuck check)
+        self.last_odom_prev = None
+        self.rec = None                              # (odom, pose, path) at a re-find (confirm_path)
 
     # ------------------------------------------------------------------ lookup table + sensor model
     def _load_glt(self, map_dir):
@@ -233,6 +252,7 @@ class ParticleLocalizer(ScanLocalizer):
         self.w = np.full(n, 1.0 / n)
         self.pf_lost_scans = 0
         self.track = []
+        self.rec, self.last_odom_prev = None, None
 
     # ------------------------------------------------------------------ one scan
     def _motion(self, rel, speed):
@@ -268,6 +288,18 @@ class ParticleLocalizer(ScanLocalizer):
         logw = self.log_table[obs[None, :], exp].sum(axis=1)
         logw = np.where(on, logw, logw + np.log(self.pf['off_track']) - 50.0)
         return logw
+
+    def _score(self, poses, ranges, angles, n_beams):
+        '''beam-model log-likelihood of the scan at a few poses (more beams than the filter: a decision, not a weight)'''
+        nb = self.pf['n_beams']
+        self.pf['n_beams'] = n_beams
+        try:
+            obs, ba = self._beams(ranges, angles)
+        finally:
+            self.pf['n_beams'] = nb
+        P = np.asarray(poses, float).reshape(-1, 3)
+        exp, on = self._expected(P, ba)
+        return np.where(on, self.log_table[obs[None, :], exp].sum(axis=1), -1e9)
 
     def _resample(self):
         n = len(self.w)
@@ -316,6 +348,17 @@ class ParticleLocalizer(ScanLocalizer):
                 self.parts[j] = new
                 self.w[j] = 1.0 / len(self.w)
                 self.w /= self.w.sum()
+        if p['inject_odom'] > 0 and not self.lost and len(self.track) >= 2:
+            o0, p0 = self.track[0]
+            if np.hypot(*(odom[:2] - o0[:2])) > 0.2:
+                m = int(p['inject_odom'] * len(self.parts))
+                dr = compose(p0, relative(o0, self.last_odom_prev)) if self.last_odom_prev is not None else None
+                if dr is not None:
+                    j = self.rng.choice(len(self.parts), m, replace=False)
+                    self.parts[j] = self._spread(dr, m, 0.12, 0.06)
+                    self.w[j] = np.median(self.w)
+                    self.w /= self.w.sum()
+        self.last_odom_prev = odom.copy()
         self._motion(rel, speed)
         obs, ba = self._beams(ranges, angles, rel * (0.025 / dt))
         logw = self._weigh(obs, ba) + np.log(np.maximum(self.w, 1e-300))
@@ -351,6 +394,8 @@ class ParticleLocalizer(ScanLocalizer):
                 self.confirm = self.cfg['confirm_local']
                 info['recovered'] = True
                 self.stats['recovered'] += 1
+                if p['confirm_path'] > 0:
+                    self.rec = [odom.copy(), np.array(pose, float), 0.0, odom.copy()]
             self.confirm = max(self.confirm - 1, 0)
             self.stats['accepted'] += 1
         else:
@@ -358,6 +403,26 @@ class ParticleLocalizer(ScanLocalizer):
             if self.bad >= self.cfg['hold'] and not self.lost:
                 self.lost = True
                 self.confirm = 0
+                self.rec = None
+        # re-found pose on probation: it has to move with the odometry (a look-alike place drifts away from it) and
+        # keep explaining the scan, over confirm_path metres of driving
+        if self.rec is not None and not self.lost:
+            o0, q0, path, olast = self.rec
+            path += float(np.hypot(*(odom[:2] - olast[:2])))
+            self.rec = [o0, q0, path, odom.copy()]
+            pred = compose(q0, relative(o0, odom))
+            turn = abs(wrap(odom[2] - o0[2]))
+            e_xy = float(np.hypot(*(pred[:2] - pose[:2])))
+            e_yaw = abs(wrap(pred[2] - pose[2]))
+            if e_xy > 0.3 + 0.25 * path or e_yaw > 0.3 + 0.35 * turn or ex < p['confirm_explained']:
+                self.lost, self.confirm, self.rec = True, 0, None          # does not hold up: search again
+                self.bad = self.cfg['hold']
+                info['rejected_refind'] = (round(e_xy, 2), round(e_yaw, 2), round(ex, 2))
+                self.pf_stats['rejected'] = self.pf_stats.get('rejected', 0) + 1
+            elif path >= p['confirm_path'] and self.confirm == 0:
+                self.rec = None
+            else:
+                self.confirm = max(self.confirm, 1)
         # stuck check: the pose barely moved while the odometry went on (see stuck_ratio)
         if p['stuck_path'] > 0 and not self.lost:
             self.track.append((odom.copy(), np.array(pose, float)))
@@ -367,12 +432,45 @@ class ParticleLocalizer(ScanLocalizer):
                 path = sum(np.hypot(*(b[0][:2] - a_[0][:2])) for a_, b in zip(self.track[:-1], self.track[1:]))
                 disp = float(np.hypot(*(pose[:2] - p0[:2])))
                 if path >= p['stuck_path'] and disp < p['stuck_ratio'] * path:
-                    pose = compose(p0, relative(o0, odom))
-                    self.parts = self._spread(pose, len(self.parts), 0.15, 0.08)
-                    self.w = np.full(len(self.parts), 1.0 / len(self.parts))
+                    dr = compose(p0, relative(o0, odom))
+                    move = True
+                    if p['stuck_test']:
+                        # dead-reckoned poses with the odom turn scaled (the car turns ~0.6-1.0 of the odom yaw)
+                        rel_o = relative(o0, odom)
+                        drs = []
+                        for k in p['stuck_yaw_scales']:
+                            th = rel_o[2] * k
+                            d = float(np.hypot(rel_o[0], rel_o[1]))
+                            ang = np.arctan2(rel_o[1], rel_o[0]) * k if d > 1e-3 else 0.0
+                            drs.append(compose(p0, np.array([d * np.cos(ang), d * np.sin(ang), th])))
+                        groups = [[np.array(pose, float)], list(drs)]
+                        if len(src) >= 50:
+                            for gi, g_ in enumerate(groups):
+                                for c0 in list(g_):
+                                    q, _, _, good = self.match(src, c0)
+                                    if good and np.hypot(*(q[:2] - c0[:2])) < 0.5:
+                                        g_.append(q)
+                        groups[1] = [c for c in groups[1] if np.hypot(*(c[:2] - pose[:2])) >= 0.3]
+                        flat = groups[0] + groups[1]
+                        sc = self._score(flat, ranges, angles, p['stuck_beams'])
+                        sc_pf = float(sc[:len(groups[0])].max())
+                        move = False
+                        if groups[1]:
+                            i = int(np.argmax(sc[len(groups[0]):]))
+                            sc_dr = float(sc[len(groups[0]) + i])
+                            move = sc_dr > sc_pf + p['stuck_margin']
+                            if move:
+                                dr = groups[1][i]
+                            info['stuck_scores'] = (round(sc_pf, 1), round(sc_dr, 1))
+                    if move:
+                        pose = dr
+                        self.parts = self._spread(pose, len(self.parts), 0.15, 0.08)
+                        self.w = np.full(len(self.parts), 1.0 / len(self.parts))
+                        self.pf_stats['stuck'] += 1
+                        info['stuck'] = (round(path, 2), round(disp, 2))
+                    else:
+                        self.pf_stats['stuck_kept'] = self.pf_stats.get('stuck_kept', 0) + 1
                     self.track = []
-                    self.pf_stats['stuck'] += 1
-                    info['stuck'] = (round(path, 2), round(disp, 2))
         self.pose = pose
         self.valid = not self.lost and self.bad < self.cfg['hold'] and self.confirm == 0
         info.update(res=res, inliers=n_in, accepted=bool(ok), explained=ex, confirming=self.confirm)
