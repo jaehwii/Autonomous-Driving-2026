@@ -1,5 +1,6 @@
 #!/bin/bash
-# 12/04: MLTS with per-side curvature (left 1.05 = R 0.95 m from the 12/03 car runs, right 1.30) for every training track.
+# 12/05: MLTS with per-side curvature from the 12/04 car (servo link changed): left 1.11 = R 0.90 m, right 1.05 = R 0.95 m;
+#   accel / brake of the 12/04 car (4.3 / 4.5). 12/04 version: left 1.05, right 1.30, brake 3.0.
 #   gen_asym.sh LIST SET DELTA     clearance = family base + DELTA; tracks without a line are retried at -0.05
 set -u
 LIST=$(realpath $1); SET=$2; DELTA=$3
@@ -11,7 +12,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 run() {  # dir clearance files...
   d=$1; cl=$2; shift 2; mkdir -p $O/$d; name=${d//\//_}_$cl
   echo "== $d clearance $cl n $# $(date +%T)"
-  ~/venv/mlts/bin/python tools/mlts_raceline.py "$@" --out $O/$d --clearance $cl --kmax_left 1.05 --kmax_right 1.30 --a_brake 3.0 --workers 10 > $L/$name.log 2>&1
+  ~/venv/mlts/bin/python tools/mlts_raceline.py "$@" --out $O/$d --clearance $cl --kmax_left 1.11 --kmax_right 1.05 --check_left 1.18 --check_right 1.10 --a_acc 4.3 --a_brake 4.5 --workers 10 > $L/$name.log 2>&1
   cp $O/$d/report.json $L/$name.report.json; rm -f $O/$d/report.json; tail -1 $L/$name.log
 }
 for d in $(xargs -n1 dirname < $LIST | sort -u); do

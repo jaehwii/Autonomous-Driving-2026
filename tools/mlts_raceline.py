@@ -47,6 +47,8 @@ CURV_LIMIT = 1.51      # check: curvature over 0.5 m (as mintime_raceline)
 # (12/04) per side, from the 12/03 car runs (full lock held at ~1.6 m/s): left radius 0.90-0.95 m, right 0.70-0.79 m.
 # None = symmetric KMAX / CURV_LIMIT as before. Set by --kmax_left / --kmax_right; the check allows the measured
 # full-lock circle (+5 %) on that side: left 1 / 0.925 = 1.08, right 1 / 0.75 = 1.33.
+# (12/05) servo link changed 12/04: full-lock radius left 0.83-0.86 m, right 0.89-0.92 m (both wider than before)
+#   -> optimizer left 1.11 (R 0.90), right 1.05 (R 0.95); check left 1 / 0.85 = 1.18, right 1 / 0.91 = 1.10
 KMAX_SIDE = None       # (left, right) optimizer limits
 CURV_LIMIT_SIDE = None  # (left, right) check limits
 BODY_LON = (-0.31, 0.0, 0.29)
@@ -301,10 +303,10 @@ def main():
     ap.add_argument('--v_max', type=float, default=LIMITS['v_max'])
     ap.add_argument('--workers', type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument('--kmax', type=float, default=KMAX, help='[1/m] path curvature limit of the optimizer')
-    ap.add_argument('--kmax_left', type=float, default=None, help='[1/m] per side (with --kmax_right), 12/04: 1.05 (R 0.95 m)')
-    ap.add_argument('--kmax_right', type=float, default=None, help='[1/m] 12/04: 1.30 (as KMAX)')
-    ap.add_argument('--check_left', type=float, default=1.08, help='[1/m] check limit left (measured full-lock circle)')
-    ap.add_argument('--check_right', type=float, default=CURV_LIMIT, help='[1/m] check limit right (sim / car agree on the right)')
+    ap.add_argument('--kmax_left', type=float, default=None, help='[1/m] per side (with --kmax_right), 12/05: 1.11 (R 0.90 m); 12/04 was 1.05')
+    ap.add_argument('--kmax_right', type=float, default=None, help='[1/m] 12/05: 1.05 (R 0.95 m); 12/04 was 1.30')
+    ap.add_argument('--check_left', type=float, default=1.18, help='[1/m] check limit left (measured full-lock circle, 12/05; 12/04 1.08)')
+    ap.add_argument('--check_right', type=float, default=1.10, help='[1/m] check limit right (measured full-lock circle, 12/05; 12/04 CURV_LIMIT)')
     ap.add_argument('--recenter', action='store_true', help='also replace the centerline by the re-centred taut reference')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
