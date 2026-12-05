@@ -3,6 +3,7 @@
 # MLTS -> +0.10 -> +0.20 clearance; never the old (12/01) line: a track with no MLTS line at all is left out (fail_*.txt)
 cd ~/projects/raceline_ext/gen1203
 PY=~/venv/f1tenth/bin/python
+export GATE_CONFIG=configs/task/f1tenth_preview_1205_gate.yaml   # 12/04 car sim, older accel / brake (expert artefact)
 rm -f fail_b_*.txt  # (resume-safe: generation skips finished tracks)
 ./gen_asym.sh all_rels.txt b_mlts 0 > gen_b.log 2>&1
 echo "gen done $(date +%T) failed $(cat fail_b_mlts.txt 2>/dev/null | wc -l)"

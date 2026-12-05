@@ -1,0 +1,226 @@
+# 12/05 expert gate for the race lines: f1tenth_preview_1203.yaml (12/04 car: steering 0.40-0.48 / 0.36-0.44, mu x1.0-1.25,
+# slew down 6) EXCEPT a_max / a_brake at the 12/04-line values (3.5-4.6 / 2.5-3.9). With the 12/04 car's 3.8-5.5 / 3.5-6.0
+# the expert crashed on the big tracks with the old and the new lines alike (Spa_w100, Shanghai_w105, Sepang_w109: 1/6 -> 6/6)
+# -> an expert / braking artefact, not the line. Only for gating lines; training uses sim_override_1204_car.yaml.
+# (12/03) preview_1201 + sim_override_1202_real (simulator matched to the 12/02 car, every episode at cap 8)
+# + friction-ellipse speed table for the expert and the preview (expert_plan.combined_friction,
+# track_preview.plan.combined; utils/speed_table.py), for the MLTS race lines of tools/mlts_raceline.py
+# (RACELINE_1203.md). Race lines: tools/mlts_raceline.py --a_brake 3.0 (a_lat 6.0 = plan grip x grip_share, a_acc 4.0).
+# IL config configs/task/f1tenth_preview_1201.yaml with the PPO simulator override configs/task/sim_override_1202_real.yaml
+# 12/01 (Claude): f1tenth_preview_1126.yaml + acceleration 4.0 (11/26 logs: 5.0-5.6 sustained at 2-4 m/s, x0.75;
+# tools/limits_from_log.py) in the sim (a_max [3.5, 4.5]) and the preview speed plan; expert merge deadband tested and left off (0).
+# Race lines: tools/mintime_raceline.py with the same limits (a_lat 6.0, a_acc 4.0, a_brake 3.7). Re-measure 12/02.
+# Track-preview variant (plan B, 11/25): f1tenth_lidar88.yaml + track_preview (utils/preview.py, src/f1tenth/MAP_TOOL.md).
+# The policy also gets what the expert knows about the course ahead, from its pose in a known map (on the car:
+# localization in the map made with tools/map_session.sh): race-line offset / heading error, curvature 2-30 m ahead,
+# speed plan 0-20 m ahead, valid flag. Simulated localization error in training (offset + jitter, rare jumps,
+# lost intervals = valid 0 and no preview: the policy also learns to drive on LiDAR alone).
+# Keep the rest in sync with f1tenth_lidar88.yaml / f1tenth.yaml.
+# Use: train_il_s2r.py --task_config configs/task/f1tenth_preview_1126.yaml
+# base
+map:
+max_episode_steps: 1000   # overridden per episode when sim2real.laps_steps is on (enough steps for `laps`)
+laps: 2             # an episode succeeds after this many laps (lap time = time for all of them)
+obs_dim: 132        # lidar 88 + speed 1 + action history 24 + speed limit 1 + preview 18
+action_dim: 2
+show_centerline: false
+
+# lidar preprocessing (utils/lidar.py), shared by sim env.py and real agent_node.py
+lidar:
+  num_beams: 88       # = number of bins the zones below give
+  # |angle| 0-20 deg: 1.25 deg bins (0.17 m wide at 8 m), 20-60: 2.5 deg, 60-100: 5 deg, 100-135: 8.75 deg
+  zones: [[20, 1.25], [60, 2.5], [100, 5.0], [135, 8.75]]
+  max_range: 10.0     # [m] clip; real Hokuyo UST-10LX max is 10 m (sim default is 30 m)
+  min_valid: 0.05     # [m] readings below this, and NaN/inf, are invalid -> max_range
+  pooling: min        # min | mean | median over each bin
+  # non-uniform bins instead of num_beams equal ones (utils/lidar.py), dense ahead for high speed:
+  #   zones: [[30, 2.5], [90, 5.0], [135, 7.5]]   # with num_beams: 60 (and obs_dim + 6)
+  # sim-only noise, measured on the real Hokuyo (logs/run_1117_14*); env.py scales them per episode
+  noise_std: 0.008        # [m] gaussian range noise (real: 0.005-0.008)
+  dropout_prob: 0.003     # invalid returns (real: 0-0.25 %)
+  spike_short_prob: 0.0005  # isolated short returns (real: 0.02-0.06 %)
+  spike_long_prob: 0.001    # isolated long returns (real: 0.02-0.09 %)
+  rotation_deg: 1.0       # per-episode mount yaw error, uniform +-
+
+# vehicle speed input, appended after lidar (utils/observation.py)
+#   sim: linear_vels_x / real: /odom twist.linear.x from vesc_to_odom_node
+speed_obs:
+  enabled: true
+  clip: [0.0, 9.0]          # [m/s] reading is clipped to this range (> max_speed)
+  noise_std: 0.06           # [m/s] gaussian noise on the reading (real odom: 0.057 high-freq)
+  scale_range: [0.95, 1.05] # per-episode reading scale error (odom calibration after speed_to_erpm_gain tuning)
+
+# speed limit as a policy input: the car usually runs with agent.yaml speed_limit (2-3 m/s), so the
+# policy is trained with a random per-episode cap and told the cap -> one model for any limit.
+# The cap is applied to the sent command exactly like agent_node.py does.
+speed_limit:
+  enabled: true
+  range:                    # [m/s] per-episode cap during training (uniform); car practice uses 2-3
+  - 4.0
+  - 8.0
+  uncapped_prob: 1.0        # fraction of training episodes without a cap (= max_speed)
+  nominal: 8.0              # cap used by sim_mode='eval' unless overridden
+
+# last H commands appended to the observation (utils/observation.py ActionHistory), 40 Hz -> 0.30 s
+# must cover the longest steer_delay below (NOTES_1119 3-1)
+action_history:
+  length: 12
+
+# track preview (plan B): appended after the speed limit (utils/observation.py make_observation)
+track_preview:
+  enabled: true
+  curv_ahead:                                                # [m] along the race line
+  - 0.5
+  - 1.0
+  - 2.0
+  - 4.0
+  - 6.0
+  - 8.0
+  - 10.0
+  - 15.0
+  - 20.0
+  - 30.0
+  speed_ahead:                                                # [m]
+  - 0.0
+  - 2.0
+  - 5.0
+  - 10.0
+  - 20.0
+  plan:                       # race-line speed plan with the NOMINAL car (the car computes the same)
+    grip: 7.3575              # [m/s^2] nominal mu 0.75 x g; a training hypothesis
+    grip_share: 0.8154943934760449 # as the expert (train_il_s2r.EXPERT_GRIP_SHARE)
+    a_acc: 4.0               # sim2real.a_max_nominal (12/01 eval: 11/26 logs 5.0-5.6 sustained, x0.75)
+    a_brake: 3.0              # sim2real.a_brake_nominal (12/02 car: 2.5-2.9 for small drops)
+    v_min: 0.5
+    v_max: 8.0
+    combined: true
+  noise:                      # simulated localization error (sim only; eval/worst: offset + jitter only)
+    xy_std: 0.05
+    yaw_std_deg: 1.0
+    corr_time: 0.5
+    jitter_xy: 0.01
+    jump_prob: 0.0005
+    jump_std: 0.3
+    jump_time: 1.0
+    lost_episode_prob: 0.25
+    lost_rate: 0.05
+    lost_len: [0.5, 4.0]
+    lost_full_prob: 0.03
+# (12/02 night) simulator matched to the 12/02 car on the qualifying course (CAR_RESULTS_1202.md, logs run_1202_2016/2042/2156)
+# checked with p39 (39w60) on Qualify1202 fwd/rev, caps 4 / 5.5, 2 seeds: each part alone reproduces the car (cap 4 clean,
+# cap 5.5 crashes at the left S hairpin); all together with mu 0.80: cap 4 2/4, 5.5 0/4 (the model was not trained on it).
+#   speed loop: car accel and decel ~3.2-4.5 x (command - speed) for leads up to 1 m/s (sim had 10) -> speed_gain
+#   straight-line accel ~3-4 m/s^2 (motor current flat at ~30 A; 5.0 was a p98 peak) -> a_max
+#   braking: ~2.5-2.9 m/s^2 for drops up to 1 m/s, only 1.2-2.2 for bigger drops (motor current ~0: the car coasts) -> a_brake
+#   true / commanded wheel speed 1.04-1.05 (VESC erpm gain) -> speed_cmd_scale (odom reading = true / scale, utils/env.py)
+#   lateral 7.8-7.9 m/s^2 = mu ~0.80 -> nominal mu 0.75 x 1.0-1.15
+#   understeer (front tire stiffness x0.55-0.85) NOT used: with it p39 crashed at cap 4 where the car drove 396 m clean
+#   speed command slew limit 6 / 10 m/s per s (same as agent_preview_p39.yaml): battery-checker alarms / VESC fault 4
+# every training episode at the race cap (8 m/s): the policy finds its own top speed.
+sim2real:
+  steer_delay: [0.08, 0.20]   # [s] 11/24 car: command -> yaw best at 0.125-0.15 s; this pure delay + servo gives 0.125 s at 0.10
+  steer_delay_nominal: 0.12   #     (was [0.05, 0.20], 0.10)
+  # full lock per side [rad]: 11/24 tape 0.50 on both sides (hardware stops); down to 0.45 for the measuring error
+  # (11/23 read 0.41, likely with the right side short of its stop). Worst case = the low end.
+  # 12/04: 12/03 car runs 1633 / 1651 / 1708 (localization track, command held at full lock, ~1.7 m/s): left (servo 1.0,
+  # end of the configured servo range) radius 0.90-0.95 m, right (servo 0.061, mechanical stop) 0.70-0.79 m. Same speed
+  # and full lock in this simulator (tire slip included): 0.71-0.82 m on both sides -> right matches, only the left turns
+  # wider; the car hit a left hairpin's exit wall where the policy unwound early. Left 0.36-0.42 reproduces 0.90-0.95 m.
+  # If the left servo range is fixed on the car (wheel reaching its mechanical stop), go back to 0.45-0.50.
+  # 12/05: servo link changed on 12/04 (offset 0.5, servo 0-1). 12/04 RMA runs 1900 / 2001 / 2023 / 2304 at full lock:
+  # left radius 0.83-0.86 m at 1.9 m/s, right 0.89-0.92 m at 2.1 m/s -> both sides wider than 0.71-0.82 in this sim;
+  # the ST model gives them with left ~0.44 / right ~0.40 rad (sim_override_1204_car.yaml on claude/1205-rma-car-sim)
+  steer_left_max: [0.40, 0.48]
+  steer_left_max_nominal: 0.44
+  steer_right_max: [0.36, 0.44]
+  steer_right_max_nominal: 0.40
+  # real wheel angle / commanded angle in the mid range (full lock stays 0.41 rad, see utils/env.py step).
+  # 11/24: symmetric. The 11/23 left 0.75-0.8 estimate came from one driving log (old calibration, tire slip
+  # mixed in) while the circle test showed both sides alike; robust to a mild nonlinearity either side.
+  steer_scale_left: [0.80, 1.15]   # 11/24: mid-range response left/right vs sim ~1.05 / ~0.88 after the per-side gains below
+  steer_scale_left_nominal: 1.05    # 11/24: left / right residual after the per-side command gains
+  steer_scale_right: [0.80, 1.15]
+  steer_scale_right_nominal: 0.90
+  speed_delay: [0.0, 0.05]    # [s] speed command -> wheel speed (real ~0.03 s)
+  speed_delay_nominal: 0.03
+  a_max:                      # [m/s^2] ACCELERATION limit. 11/24 car: accel 2.7-3.0 (was [2.6, 4.3], 3.3 for accel and brake together)
+  - 3.5
+  - 4.6
+  a_max_nominal: 4.0
+  a_brake:                    # [m/s^2] BRAKING limit (utils/env.py, 11/25). 11/24 car: 3.4-4.2 (wheels locking, CAR_RESULTS_1124).
+  - 2.5
+  - 3.9
+  a_brake_nominal: 3.0        #   One limit for both made braking as weak as accelerating; PPO 12 cruised at 5.3 vs the expert's 7.3 m/s
+  mu_scale:                   # x nominal mu 0.75. 12/05: 12/03 lateral p99 7.5-9.4 m/s^2 without sliding (was 1.0-1.15)
+  - 1.0
+  - 1.25
+  noise_scale: [0.5, 2.0]     # per-episode multiplier on the lidar noise above
+  generated_tracks: true      # random width / open-side pockets / both directions (utils/track_gen.py)
+  laps_steps: true            # max_episode_steps = enough for `laps` at 1.6 m/s
+
+# env configs
+  speed_gain:
+  - 3.0
+  - 4.5
+  speed_gain_nominal: 3.7
+  speed_cmd_scale:
+  - 1.02
+  - 1.07
+  speed_cmd_scale_nominal: 1.045
+  speed_slew_up: 6.0
+  speed_slew_down: 6.0        # 12/05: agent_preview_rma9.yaml (plus jerk 40 on the car; jerk only in the GPU sim of claude/1205-rma-car-sim)
+timestep: 0.025
+min_speed: 0.5     # [m/s] lowest speed the policy can command (was 2.0 up to IL run 8)
+# the VESC cannot start the motor from rest with a small command (11/23: 0.5-1.5 m/s from standstill
+# -> 30 A spikes, fault 4), so while the car is (almost) stopped a small command is raised to `speed`.
+# Applied identically in utils/env.py and agent_node.py (utils/observation.py apply_start_kick); the
+# action history stores the kicked value.
+start_kick:
+  speed: 2.0        # [m/s] command used to get rolling
+  below: 0.3        # [m/s] measured speed under which the car counts as stopped
+max_speed: 8.0     # [m/s] policy speed range is [min_speed, max_speed]; VESC speed_max 30000 ERPM ~ 8.6 m/s
+max_steer: 0.50     # [rad] true wheel angle at full lock, both sides (11/24 tape: outer front tire circle 1.65 m,
+                    #   R = sqrt(0.825^2 - 0.34^2) - 0.15 = 0.60 m, atan(0.34 / 0.60) = 0.51; was 0.41 from 11/23)
+# real car: command = angle * gain, per side, so policy full lock = each side's hardware limit
+# (11/24, offset 0.567: left servo 1.0 = command 0.433, right servo 0.061 = command -0.506); agent_node only
+steer_cmd_gain_left: 0.866     # 0.433 / 0.50  (11/23 models: 1.077 / 1.212 for 0.41 with offset 0.558)
+steer_cmd_gain_right: 1.012    # 0.506 / 0.50
+steer_cmd_gain: 1.031          # old single gain, used only when the per-side ones are missing (models up to IL run 8)
+control_input: [speed, steering_angle]
+observation_config: {type: original}
+reset_config: {type: cl_random_static}
+
+# etc
+num_agents: 1
+ego_idx: 0
+expert_plan:
+  grip_share: 0.8154943934760449
+  steer_grip_share: 0.8154943934760449
+  steer_speed_mode: hold
+  merge_deadband: 0.0        # [m] 12/01: 0.25 and 0.10 tried: expert completion 40/40 -> 14/40 and 24/40 (the slowdown is its safety margin)
+  corner_lad_cap: 0.65       # near hairpins; preserves the longer lookahead on straights
+  corner_lad_kappa: 0.5
+  invert_steer_response: true # expert's physical wheel angle -> command through episode's linkage model
+  combined_friction: true
+  # (12/04) wheel angle for the curvature pure pursuit wants, from the episode's vehicle model (the sim car turns only
+  # ~43 % of the geometric curvature at 7.7 m/s; without it the expert ran up to 1 m wide in fast curves, RACELINE_1203.md 9)
+  understeer_comp: true
+training_mix:
+  hall: 0.40
+  short: 0.30
+  regular: 0.15
+  open: 0.10
+  real: 0.05
+training_real_tracks:
+- installation_1201/maps_real/Practice1126b.npz
+- installation_1201/maps_real/Practice1126b_rev.npz
+il_steer_focus: 8.0
+reward_geometry:
+  straight_mode: smoothed_raceline
+  straight_ahead:
+  - 0.0
+  - 0.5
+  - 1.0
+  - 2.0
+  straight_curvature: 0.08
+  corner_steer_rate_scale: 0.35
