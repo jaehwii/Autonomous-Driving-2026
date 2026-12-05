@@ -41,6 +41,9 @@ def main():
     ap.add_argument('--override', default='', help='sim_override yaml instead of sim_override_1204_car.yaml')
     ap.add_argument('--eval_every', type=float, default=15e6)
     ap.add_argument('--seed', type=int, default=None)
+    ap.add_argument('--from_ckpt', default='', help='continue from this checkpoint (pi + critic + phi) instead of RMA9')
+    ap.add_argument('--crash_start', type=float, default=None)
+    ap.add_argument('--no_pull', action='store_true', help='no race-line cost / imitation (a continuation of a continuation)')
     ap.add_argument('--rotate', type=float, default=30e6, help='steps between track-set rotations (0 = off)')
     a = ap.parse_args()
     args = json.load(open('results/rma/9/backup/rma_args_adapt.json'))
@@ -48,6 +51,12 @@ def main():
     args['eval_every_steps'] = a.eval_every
     if a.seed is not None:
         args['seed'] = a.seed
+    if a.from_ckpt:
+        args.update(teacher_ckpt=a.from_ckpt, student_ckpt=a.from_ckpt)
+    if a.crash_start is not None:
+        args['crash_start'] = a.crash_start
+    if a.no_pull:
+        args.update(line_cost=0.0, bc_start=1e-6, bc_end=1e-6)
     if a.override:
         args['sim_override'] = a.override
     if a.plain:
