@@ -58,7 +58,7 @@ def main():
     if a.crash_start is not None:
         args['crash_start'] = a.crash_start
     if a.no_pull:
-        args.update(line_cost=0.0, bc_start=1e-6, bc_end=1e-6)
+        args.update(line_cost=0.0, bc_start=1e-6, bc_end=1e-6, anneal_imitation_with_line=0)
     for kv in a.set:
         k, v = kv.split('=', 1)
         args[k] = float(v) if v.replace('.', '', 1).replace('e', '', 1).replace('-', '', 1).isdigit() else v
