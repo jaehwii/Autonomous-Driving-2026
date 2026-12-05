@@ -28,7 +28,7 @@ tools/drive_session.sh --finish                  # 끝: 정지 + 로그 받기 +
 - 빌드는 따로 필요 없습니다. 바뀐 것은 yaml과 파이썬 코드입니다. 차에서 예전 코드가 돌면 `tools/deploy_car.sh --build`를 한 번 실행합니다.
 
 ## 2-1. VESC 고장 4 A/B (펄스 제한, 같은 배터리에서 번갈아)
-위치추정 개선은 두 설정 모두에 들어 있습니다. 두 설정의 차이는 저속 펄스 제한 하나입니다(급변 jerk 제한은 둘 다 끔).
+위치추정 개선은 두 설정 모두에 들어 있습니다. 두 설정의 차이는 저속 펄스 제한 하나입니다(감속 6 + jerk 40은 12/04와 같이 둘 다 켬).
 ```bash
 MODEL=preview_rma9_nopulse tools/drive_session.sh   # 펄스 제한 끔
 MODEL=preview_rma9_pulse tools/drive_session.sh     # 펄스 제한 켬 (2.0-4.4 m/s 구간의 짧은 가속->감속을 평평하게)

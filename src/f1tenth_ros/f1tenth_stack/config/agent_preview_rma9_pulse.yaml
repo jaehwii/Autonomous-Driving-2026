@@ -1,4 +1,4 @@
-# 12/05 VESC fault-4 A/B test: agent_preview_rma9.yaml with the braking jerk limit off (no effect on the 12/04 faults)
+# 12/05 VESC fault-4 A/B test: agent_preview_rma9.yaml (decel 6 + braking jerk 40 as on 12/04)
 # and the low-speed pulse cap ON (utils/observation.py pulse_cap_profile). Run the pair alternately on the
 # same battery: MODEL=preview_rma9_nopulse / MODEL=preview_rma9_pulse tools/drive_session.sh, then
 # python3 tools/pulse_ab.py logs/run_<..>_extracted ... (faults, where, lap times).
@@ -33,7 +33,7 @@ agent_node:
     speed_slew_down: 6.0     # 12/04: faults per minute by decel limit: 6 (+jerk 40) 0-0.9, 9-10 1.6-3.5 (runs 1731-1934); 8: 2.0 / min (1940); 7: 1 in 39 s (1947); 6: 2 faults in 135 s (2001); 4 for a long run (2023: 1 fault in 207 s); back to 6 (user, 22:59)
     # 12/04: braking-side jerk limit [m/s^3] (utils/observation.py apply_speed_jerk): braking builds up from 0 to -6 m/s per s
     # in ~0.15 s instead of jumping from +6 to -6 (fault 4 at drive -> brake). Acceleration untouched. 0 = off
-    speed_jerk: 0.0          # 12/05 A/B: off (jerk 40 showed no effect on fault 4)
+    speed_jerk: 40.0         # 12/05: kept on (sim rma9: 0.1 s/lap faster with it, reverse Qualify1202 crashes without it; car 2.5 vs 4.6 faults/km, not significant)
     # 12/05: low-speed pulse cap: short low-speed bumps of the race-line plan (2.1 -> 3.4 -> 2.3 m/s between the hairpins)
     # flattened, so the car does not push and then brake at 2-3 m/s (12/04: 15 of 18 located faults there)
     pulse_cap: true
