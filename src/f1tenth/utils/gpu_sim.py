@@ -35,7 +35,7 @@ F32 = torch.float32
 
 REWARD_KEYS_ALL = ('forward_reward', 'straight_heading_cost', 'straight_offset_cost', 'collision_cost', 'steer_cost',
                    'straight_cost', 'time_cost', 'wall_cost', 'lat_cost', 'lat_acc_reward', 'lat_acc_yaw_proxy',
-                   'bay_cost', 'line_cost', 'deficit_cost', 'lap_bonus')
+                   'bay_cost', 'line_cost', 'deficit_cost', 'lap_bonus', 'corner_cost')
 
 
 # ====================================================================================== per-track tables (CPU)
@@ -522,6 +522,9 @@ class GpuF1Env:
     STRAIGHT_STEER_COST, STRAIGHT_EMA_TIME, STRAIGHT_BACK, STRAIGHT_ENTRY_RESET, STRAIGHT_CURV = 0.0, 0.5, 0.0, False, 0.05
     BAY_COST, BAY_MARGIN, LINE_COST, LINE_MARGIN, LINE_CAP = 0.0, 0.10, 0.0, 0.20, 0.5
     SPEED_DEFICIT_COST, SPEED_DEFICIT_SHARE, STRAIGHT_V_REF = 0.0, 0.85, 0.0
+    # (12/06) extra time cost per step while the race-line plan speed at the car is below CORNER_V [m/s]: the time
+    # through hairpins / S-bends (entry braking, apex, exit up to CORNER_V) costs more than on straights
+    CORNER_TIME_COST, CORNER_V = 0.0, 4.0
     STRAIGHT_HEADING_COST, STRAIGHT_OFFSET_COST, LAT_ACC_MODE = 0.0, 0.0, 'yaw_proxy'
     STUCK_TIME, STUCK_DIST, BACKWARD_DIST = 0.0, 0.5, 2.0
     HARD_PROB, HARD_FRAC = 0.0, 0.4
@@ -1491,8 +1494,16 @@ class GpuF1Env:
             vp = torch.where(cap > 0, torch.minimum(vp, cap), vp)
             deficit = torch.where(self.hard[idx], z, self.SPEED_DEFICIT_COST * torch.clamp(self.SPEED_DEFICIT_SHARE * vp - st[:, 3], min=0.0))
         r['deficit_cost'] = deficit
+        corner = z
+        if self.CORNER_TIME_COST > 0:
+            ln = self.line
+            tid = self.tid[idx]
+            i = nearest_point(ln['xy'], ln['n'], tid, st[:, 0], st[:, 1])
+            corner = torch.where(ln['v'][tid, i] < self.CORNER_V, torch.full_like(z, self.CORNER_TIME_COST), z)
+        r['corner_cost'] = corner
         rew = (r['forward_reward'] - r['collision_cost'] - r['steer_cost'] - r['straight_cost'] - r['time_cost']
-               - r['wall_cost'] - r['lat_cost'] - r['bay_cost'] - r['line_cost'] - r['deficit_cost'] + r['lap_bonus'])
+               - r['wall_cost'] - r['lat_cost'] - r['bay_cost'] - r['line_cost'] - r['deficit_cost'] + r['lap_bonus']
+               - r['corner_cost'])
         return rew, r
 
     # ------------------------------------------------------------------ privileged state
