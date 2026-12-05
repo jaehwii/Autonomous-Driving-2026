@@ -1,6 +1,6 @@
 # 12/05 위치추정 개선: 실차에서 쓰는 법 (어느 PC에서든)
 
-브랜치: **`claude/1205-loc-improve`**. 차 브랜치 `gpu-sim-car` 위에 아래 두 가지를 더했습니다.
+브랜치: **`claude/1205-car-next`** (다음 주행용, `claude/1205-loc-improve` + VESC 펄스 제한 A/B). 차 브랜치 `gpu-sim-car` 위에 아래를 더했습니다.
 1. **`loc_async`**: 위치추정을 별도 스레드에서 돌려, 정책이 매 스캔(초당 40번, 시뮬레이터와 같음) 돕니다.
    - 켜기 전에는 정책이 위치추정을 기다려서 초당 23–26번만 돌았습니다.
 2. **파티클 필터 개선**: a3 0.25, 멈춤 감지 스캔 비교, 오도메트리 쪽 파티클 5 %, 재인식 1 m 검증.
@@ -11,7 +11,7 @@
 ```bash
 cd ~/Autonomous-Driving-2026        # 저장소 위치
 git fetch origin
-git checkout claude/1205-loc-improve
+git checkout claude/1205-car-next
 git pull
 ```
 
@@ -26,6 +26,16 @@ tools/drive_session.sh --finish                  # 끝: 정지 + 로그 받기 +
 - `drive_session.sh`가 지금 브랜치를 GitHub에 올립니다.
 - 차의 `git pull`이 이 커밋에 못 미치면, 이 PC에서 SSH로 직접 밀어 넣고 차의 브랜치를 앞으로 당깁니다(`tools/deploy_car.sh`). 이 브랜치는 `gpu-sim-car`에서 이어지므로 그대로 진행됩니다.
 - 빌드는 따로 필요 없습니다. 바뀐 것은 yaml과 파이썬 코드입니다. 차에서 예전 코드가 돌면 `tools/deploy_car.sh --build`를 한 번 실행합니다.
+
+## 2-1. VESC 고장 4 A/B (펄스 제한, 같은 배터리에서 번갈아)
+위치추정 개선은 두 설정 모두에 들어 있습니다. 두 설정의 차이는 저속 펄스 제한 하나입니다(급변 jerk 제한은 둘 다 끔).
+```bash
+MODEL=preview_rma9_nopulse tools/drive_session.sh   # 펄스 제한 끔
+MODEL=preview_rma9_pulse tools/drive_session.sh     # 펄스 제한 켬 (2.0-4.4 m/s 구간의 짧은 가속->감속을 평평하게)
+python3 tools/pulse_ab.py logs/run_..._extracted:off logs/run_..._extracted:on   # 고장 4 횟수/위치, 랩타임
+```
+- 시뮬레이터: 제한 구간 안의 가속->감속 128 -> 8회, 완주율 같음, 랩 +0.3-0.6 s (2랩).
+- 켜는 쪽이 고장이 확실히 줄면, 새 모델 설정(`agent_preview_rma_next.yaml`)에도 `pulse_cap: true`를 넣고 학습 시뮬레이터에도 같은 함수를 넣습니다.
 
 ## 3. 주행 중 볼 것
 - 정책이 초당 40번 가까이 도는지 (agent 탭 로그, `tools/eval_drive.py` 결과)
