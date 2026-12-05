@@ -1,0 +1,5 @@
+maps_real/Qualify1202_variants/Qualify1202v05_rev.npz
+maps_real/Qualify1202_variants/Qualify1202v08_rev.npz
+maps_real/Qualify1202_variants/Qualify1202v20_rev.npz
+maps_real/Qualify1202_variants/Qualify1202v28_rev.npz
+maps_real/Qualify1202_variants/Qualify1202v29.npz
