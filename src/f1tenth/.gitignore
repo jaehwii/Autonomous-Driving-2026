@@ -12,3 +12,4 @@ wandb
 __pyc*
 __pycache__
 .vscode
+maps_none/

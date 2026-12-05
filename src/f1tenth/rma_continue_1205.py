@@ -44,6 +44,7 @@ def main():
     ap.add_argument('--from_ckpt', default='', help='continue from this checkpoint (pi + critic + phi) instead of RMA9')
     ap.add_argument('--crash_start', type=float, default=None)
     ap.add_argument('--no_pull', action='store_true', help='no race-line cost / imitation (a continuation of a continuation)')
+    ap.add_argument('--real', nargs='*', default=[], help='real-course evaluation tracks (--real_tracks)')
     ap.add_argument('--rotate', type=float, default=30e6, help='steps between track-set rotations (0 = off)')
     a = ap.parse_args()
     args = json.load(open('results/rma/9/backup/rma_args_adapt.json'))
@@ -74,6 +75,8 @@ def main():
                 out.append(f'--{k}')
             continue
         out += [f'--{k}', str(int(v) if isinstance(v, bool) else v)]
+    if a.real:
+        out += ['--real_tracks'] + a.real
     env = f'F1_MAP_MAX={a.map_max} F1_SIM_WORKERS=4 F1_MAP_ROTATE={a.rotate:g}' + (f' F1_MAP_ROOTS={a.maps}' if a.maps else '')
     print(f'{env} python -u train_rma_gpu.py ' + ' '.join(out))
 

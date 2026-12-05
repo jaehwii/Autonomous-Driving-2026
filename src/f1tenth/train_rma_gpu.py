@@ -232,10 +232,12 @@ class GpuEvaluator:
         real = [os.path.abspath(t) for t in (args.real_tracks or args.get('training_real_tracks', []) or [])]
         if real:
             sets['real'] = (real, 'eval', ((8.0, 'center'), (4.0, 'center')))
-        q = sorted(glob.glob(os.path.join(HERE, 'installation_1203', 'maps_real', 'Qualify1202*.npz')))
+        # (12/05) F1_EVAL_ROOT: the track set of the qualify / style evaluation sets (default installation_1203)
+        eroot = os.environ.get('F1_EVAL_ROOT') or os.path.join(HERE, 'installation_1203')
+        q = sorted(glob.glob(os.path.join(eroot, 'maps_real', 'Qualify1202*.npz')))
         if q:
             sets['qualify'] = (q, 'eval', ((8.0, 'center'), (6.0, 'center'), (5.0, 'center'), (4.0, 'center')))
-        st = sorted(glob.glob(os.path.join(HERE, 'installation_1203', 'maps_style_1203', '*', 'eval', '*.npz')))
+        st = sorted(glob.glob(os.path.join(eroot, 'maps_style_1203', '*', 'eval', '*.npz')))
         if st:
             sets['style'] = (st, 'eval', ((8.0, 'center'), (5.0, 'center')))
         self.sets = {k: v for k, v in sets.items() if v[0]}
