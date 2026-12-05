@@ -45,6 +45,7 @@ def main():
     ap.add_argument('--crash_start', type=float, default=None)
     ap.add_argument('--no_pull', action='store_true', help='no race-line cost / imitation (a continuation of a continuation)')
     ap.add_argument('--real', nargs='*', default=[], help='real-course evaluation tracks (--real_tracks)')
+    ap.add_argument('--set', nargs='*', default=[], help='extra overrides k=v (e.g. lap_bonus=60)')
     ap.add_argument('--rotate', type=float, default=30e6, help='steps between track-set rotations (0 = off)')
     a = ap.parse_args()
     args = json.load(open('results/rma/9/backup/rma_args_adapt.json'))
@@ -58,6 +59,9 @@ def main():
         args['crash_start'] = a.crash_start
     if a.no_pull:
         args.update(line_cost=0.0, bc_start=1e-6, bc_end=1e-6)
+    for kv in a.set:
+        k, v = kv.split('=', 1)
+        args[k] = float(v) if v.replace('.', '', 1).replace('e', '', 1).replace('-', '', 1).isdigit() else v
     if a.override:
         args['sim_override'] = a.override
     if a.plain:
