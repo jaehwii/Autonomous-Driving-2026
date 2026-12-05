@@ -8,7 +8,8 @@ sim_path = 'src/f1tenth'
 sys.path.append(sim_path)
 from utils.vectorize import RunningMeanStd
 from utils.observation import get_obs_config, make_observation, ActionHistory, get_kick_config, apply_start_kick, \
-    apply_speed_slew, get_slew_config, apply_speed_jerk
+    apply_speed_slew, get_slew_config, apply_speed_jerk, \
+    get_pulse_config, pulse_cap_profile, apply_pulse_cap
 
 import rclpy
 import rclpy.duration
@@ -138,6 +139,13 @@ class AgentNode(Node):
     # (12/04) speed command jerk limit [m/s^3], 0 = off: the command's rate changes smoothly, so drive -> brake
     # switches ramp the motor current through zero (VESC fault 4 came at those switches). 40 -> +6 to -6 in 0.3 s
     self.declare_parameter('speed_jerk', 0.0)
+    # (12/05) low-speed pulse cap (utils/observation.py pulse_cap_profile): short low-speed bumps of the race-line plan
+    # (accelerate between two hairpins, then brake again) are flattened, so the car does not push and then brake at
+    # 2-3 m/s, where the VESC lost the rotor (fault 4) 8 % of the time on 12/04. Needs the track preview (localized).
+    self.declare_parameter('pulse_cap', False)
+    self.declare_parameter('pulse_v_low', 4.4)
+    self.declare_parameter('pulse_len', 5.0)
+    self.declare_parameter('pulse_margin', 0.2)
     # localization lost longer than lost_switch [s] -> a LiDAR-only model drives instead (fallback_name / _algo_idx, at
     # most fallback_speed_limit) while the localization keeps searching; back to this model once the pose is valid again.
     # Set -> lost_stop is not used. '' = no fallback (lost_stop applies). 11/26: PPO 12 u190 drove 143 m clean at cap 4
@@ -266,6 +274,12 @@ class AgentNode(Node):
     self.speed_jerk = float(self.get_parameter('speed_jerk').value)
     if self.speed_jerk > 0:
       self.get_logger().info(f'[slew] speed command jerk limited to {self.speed_jerk:.0f} m/s^3')
+    self.pulse_cfg = get_pulse_config({k: self.get_parameter(k).value
+                                       for k in ('pulse_cap', 'pulse_v_low', 'pulse_len', 'pulse_margin')})
+    self.pulse_caps, self.pulse_hits = {}, 0          # race-line plan (TrackPreview) -> cap array
+    if self.pulse_cfg is not None:
+      self.get_logger().info(f"[pulse] low-speed bumps of the plan flattened (below {self.pulse_cfg['v_low']:.1f} m/s, "
+                             f"<= {self.pulse_cfg['max_len']:.1f} m, margin {self.pulse_cfg['margin']:.2f} m/s)")
     if self.slew_cfg is not None:
       self.get_logger().info(f'[slew] speed command limited to +{self.slew_cfg[0]:.1f} / -{self.slew_cfg[1]:.1f} m/s per s')
     if self.kick_cfg:
@@ -489,6 +503,19 @@ class AgentNode(Node):
     if cap > 0:
       # cap after unnormalizing, so the model's output mapping stays as trained
       action[1] = min(action[1], cap)
+    # (12/05) low-speed pulse cap: only with the preview model driving and a valid pose
+    if self.pulse_cfg is not None and not fb_now and preview is not None and preview[-1] > 0.5 \
+       and self.carpv is not None and self.carpv.hint is not None:
+      tp = self.carpv.tp
+      caps = self.pulse_caps.get(id(tp))
+      if caps is None:
+        caps = pulse_cap_profile(tp.v, tp.ds, self.pulse_cfg['v_low'], self.pulse_cfg['max_len'])
+        self.pulse_caps[id(tp)] = caps
+        self.get_logger().info(f'[pulse] {int(np.isfinite(caps).sum() * tp.ds * 10) / 10:.1f} m of '
+                               f'{tp.L:.1f} m capped on this course')
+      before = float(action[1])
+      action[1] = apply_pulse_cap(action[1], float(caps[int(self.carpv.hint)]), self.odom_speed, self.pulse_cfg['margin'])
+      self.pulse_hits += int(action[1] < before - 1e-6)
     # plan B without a fallback: localization lost too long -> brake (speed 0), keep the model's steering
     if self.fb is None and self.carpv is not None and self.lost_stop > 0 and lost_for > self.lost_stop:
       action[1] = 0.0

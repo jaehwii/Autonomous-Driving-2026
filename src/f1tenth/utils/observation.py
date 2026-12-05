@@ -116,6 +116,63 @@ def apply_speed_jerk(cmd_speed, prev_cmd, prev_rate, slew, jerk, dt):
     return out, rate
 
 
+def get_pulse_config(cfg):
+    """
+        (12/05) low-speed pulse cap settings from a dict (agent yaml / sim2real block), None when off:
+        pulse_cap (bool), pulse_v_low [m/s], pulse_len [m], pulse_margin [m/s]
+    """
+    on = cfg.get('pulse_cap', False) if cfg else False
+    if isinstance(on, str):
+        on = on.strip().lower() in ('1', 'true', 'yes', 'on')
+    if not on:
+        return None
+    return {'v_low': float(cfg.get('pulse_v_low', 4.4) or 4.4), 'max_len': float(cfg.get('pulse_len', 5.0) or 5.0),
+            'margin': float(cfg.get('pulse_margin', 0.2) or 0.0)}
+
+
+def pulse_cap_profile(v, ds, v_low=4.4, max_len=5.0):
+    """
+        (12/05, VESC fault 4) speed cap along a closed race line (plan speeds v [m/s], spacing ds [m]): every short
+        low-speed bump of the plan (a peak below v_low between two minima at most max_len apart, e.g. Qualify1202
+        2.10 -> 3.44 -> 2.30 m/s over 2.7 m between two hairpins) is flattened to the higher of its two ends; inf
+        elsewhere. On the 12/04 car, drive -> brake switches at 1.3-3.4 m/s ended in fault 4 (motor off for 3 s) 8 %
+        of the time (21 of 262), at >= 4.4 m/s 0 of 201, and 14 of 24 faults came at the top of such a bump: no push
+        there = no switch. Costs at most ~0.1-0.16 s per bump on the plan.
+    """
+    v = np.asarray(v, np.float64)
+    n = len(v)
+    cap = np.full(n, np.inf)
+    for i in range(n):
+        if not (v[i] >= v[i - 1] and v[i] > v[(i + 1) % n] and v[i] < v_low):
+            continue
+        a, steps = i, 0
+        while v[(a - 1) % n] < v[a % n] and steps < n:
+            a, steps = a - 1, steps + 1
+        b, steps = i, 0
+        while v[(b + 1) % n] < v[b % n] and steps < n:
+            b, steps = b + 1, steps + 1
+        if (b - a) * ds > max_len:
+            continue
+        flat = max(v[a % n], v[b % n])
+        idx = np.arange(a, b + 1) % n
+        cap[idx] = np.minimum(cap[idx], flat)
+    return cap
+
+
+def apply_pulse_cap(cmd_speed, cap_here, measured_speed, margin):
+    """
+        Same on sim and car: inside a flattened bump (cap_here finite) the speed command is at most cap_here + margin,
+        or the measured speed if the car is already faster (no braking forced by the cap; the policy may still brake).
+        cap_here None / inf (no bump here, localization lost) = unchanged.
+    """
+    if cap_here is None or not np.isfinite(cap_here):
+        return cmd_speed
+    lim = cap_here + margin
+    if measured_speed is not None:
+        lim = max(lim, float(measured_speed))
+    return min(cmd_speed, lim)
+
+
 def get_obs_config(args):
     '''Lidar + speed + action history + speed limit settings; checks that args.obs_dim matches them.'''
     cfg = {'lidar': get_lidar_config(args), 'speed': get_speed_config(args), 'history': get_history_config(args),
