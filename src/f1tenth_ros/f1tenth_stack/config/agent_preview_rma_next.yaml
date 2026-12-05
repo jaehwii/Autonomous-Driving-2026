@@ -18,7 +18,7 @@ agent_node:
     speed_min: 0.0
     steer_gain_left: 1.0     # 12/05: new model trained with steer_cmd_gain_left 1.0 (was 1.155 for the 0.866 models) #   # full servo range on the left (0.5 x 0.866 x 1.155 = 0.5 -> servo 1.0 at offset 0.5)
     steer_gain_right: 1.0
-    course: src/f1tenth/installation/maps_real/Qualify1202.npz
+    course: src/f1tenth/installation/maps_real/Qualify1202_l1205.npz   # 12/05 MLTS line (left 0.86 / right 0.95 m) the next model is trained on
     map_dir: maps/run_1202_1938
     laser_x: 0.13
     loc_stride: 3
