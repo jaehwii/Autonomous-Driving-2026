@@ -85,6 +85,18 @@ def unnormalize_speed(value, minimum, maximum):
     return temp_a*value + temp_b
 
 class AgentNode(Node):
+
+  def _pf_args(self):
+    a = {'method': 'pf', 'n_particles': int(self.get_parameter('pf_particles').value)}
+    for k in ('confirm_path', 'inject_odom'):
+      v = float(self.get_parameter('pf_' + k).value)
+      if v >= 0:
+        a[k] = v
+    st = str(self.get_parameter('pf_stuck_test').value).lower()
+    if st in ('true', 'false'):
+      a['stuck_test'] = st == 'true'
+    self.get_logger().info(f'[preview] particle filter {a}')
+    return a
   def __init__(self):
     super().__init__('agent_node')
     self.declare_parameter('name', 'il?ppo?sac?')
@@ -121,6 +133,11 @@ class AgentNode(Node):
     # (particle filter after ForzaETH SynPF + ICP refinement). Offline on the 12/02 logs: pf 93-99 % valid vs icp 76-89 %
     self.declare_parameter('loc_method', 'icp')
     self.declare_parameter('pf_particles', 1500)
+    # (12/05) particle-filter switches (utils/localizer_pf.py PF_DEFAULT; docs/CAR_LOC_1205.md). Negative / 'default' =
+    # the code's default: pf_confirm_path 1.0 m re-find probation, pf_inject_odom 0.05, pf_stuck_test true
+    self.declare_parameter('pf_confirm_path', -1.0)
+    self.declare_parameter('pf_inject_odom', -1.0)
+    self.declare_parameter('pf_stuck_test', 'default')
     # (12/05) localization in its own thread: the policy runs at every scan (40 Hz, as in the simulator) with the
     # newest pose moved on to this scan by the wheel odometry. Inline (False) the particle filter (~41 ms on the
     # Jetson) runs before the policy and the node skips scans: 23-26 policy commands per second on 12/03-12/04
@@ -301,8 +318,7 @@ class AgentNode(Node):
       self.carpv = CarPreview(course, map_dir, self.obs_cfg['preview'], laser_x=float(self.get_parameter('laser_x').value),
                               lidar_pos_offset=lidar_off, log=self.get_logger().info,
                               stride=int(self.get_parameter('loc_stride').value),
-                              **({'method': 'pf', 'n_particles': int(self.get_parameter('pf_particles').value)}
-                                 if self.get_parameter('loc_method').value == 'pf' else {}))
+                              **(self._pf_args() if self.get_parameter('loc_method').value == 'pf' else {}))
       self.get_logger().info(f'[preview] course {course}, map {map_dir} ({len(self.carpv.loc.pts)} wall cells, '
                              f'{time.monotonic() - t0:.1f} s); the start pose is searched at the first scan')
       self.loc_pub = self.create_publisher(PoseStamped, 'loc_pose', 10)

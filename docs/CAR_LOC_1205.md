@@ -1,0 +1,55 @@
+# 12/05 위치추정 개선: 실차에서 쓰는 법 (어느 PC에서든)
+
+브랜치: **`claude/1205-loc-improve`**. 차 브랜치 `gpu-sim-car` 위에 아래 두 가지를 더했습니다.
+1. **`loc_async`**: 위치추정을 별도 스레드에서 돌려, 정책이 매 스캔(초당 40번, 시뮬레이터와 같음) 돕니다.
+   - 켜기 전에는 정책이 위치추정을 기다려서 초당 23–26번만 돌았습니다.
+2. **파티클 필터 개선**: a3 0.25, 멈춤 감지 스캔 비교, 오도메트리 쪽 파티클 5 %, 재인식 1 m 검증.
+   - 오프라인 결과: 유효인데 1 m 넘게 틀림 5.2 → 2.1 %
+   - 자세한 내용: `src/f1tenth/LOCALIZATION_PF_1205.md`
+
+## 1. 받기 (처음 쓰는 PC)
+```bash
+cd ~/Autonomous-Driving-2026        # 저장소 위치
+git fetch origin
+git checkout claude/1205-loc-improve
+git pull
+```
+
+## 2. 달리기 (설정 수정 없이 바로)
+아래 차 설정에는 이미 `loc_async: true`가 들어 있습니다: `agent_preview_rma9.yaml`, `agent_preview_rma_next.yaml`, `agent_preview_p39.yaml`, `agent_preview_p39ramp.yaml`, `agent_preview_p39fb.yaml`. 위치추정 개선은 코드 기본값이라 설정에 넣을 것이 없습니다.
+```bash
+MODEL=preview_rma9 tools/drive_session.sh       # RMA9 (12/04 차 설정)
+MODEL=preview_p39ramp tools/drive_session.sh    # p39 랩마다 속도 올리기
+MODEL=preview_rma_next tools/drive_session.sh   # 다음 RMA 모델 (조향 배율 1.0, 새 모델 전용)
+tools/drive_session.sh --finish                  # 끝: 정지 + 로그 받기 + 평가
+```
+- `drive_session.sh`가 지금 브랜치를 GitHub에 올립니다.
+- 차의 `git pull`이 이 커밋에 못 미치면, 이 PC에서 SSH로 직접 밀어 넣고 차의 브랜치를 앞으로 당깁니다(`tools/deploy_car.sh`). 이 브랜치는 `gpu-sim-car`에서 이어지므로 그대로 진행됩니다.
+- 빌드는 따로 필요 없습니다. 바뀐 것은 yaml과 파이썬 코드입니다. 차에서 예전 코드가 돌면 `tools/deploy_car.sh --build`를 한 번 실행합니다.
+
+## 3. 주행 중 볼 것
+- 정책이 초당 40번 가까이 도는지 (agent 탭 로그, `tools/eval_drive.py` 결과)
+- (14, −3) 코너, 헤어핀에서 위치가 튀거나 멈추지 않는지 (`--loc` 창)
+- 위치가 "유효하지 않음"이라 LiDAR 전용 모델로 넘어가는 시간이 너무 길지 않은지
+
+## 4. 문제가 생기면 하나씩 끄기
+차 설정 yaml의 `agent_node.ros__parameters` 아래에 한 줄씩 넣습니다. 빌드 없이 다음 실행부터 적용됩니다.
+
+| 증상 | 넣을 줄 |
+|---|---|
+| 정책 주기나 지연이 이상함 | `loc_async: false` (예전 방식) |
+| 유효 시간이 너무 짧음 (LiDAR 모델이 너무 오래 운전) | `pf_confirm_path: 0.0` |
+| 위치가 이상하게 튐 | `pf_inject_odom: 0.0`, `pf_stuck_test: 'false'` |
+
+agent 탭 시작 로그의 `[preview] particle filter {...}` 줄에서 실제로 적용된 값을 확인할 수 있습니다.
+
+## 5. 오프라인 재검증 (PC, 학습 없음)
+```bash
+PY=~/venv/f1tenth/bin/python   # numpy, pandas, scipy 있는 파이썬
+# 새 로그의 기준 위치 만들기 (logs/pf_gt/ 에 저장, 12/02-12/04 로그 13개는 이미 있음)
+$PY tools/pf_gt_reference.py logs/run_MMDD_HHMM_extracted --out logs/pf_gt
+# 새 설정 vs 이전 설정
+$PY tools/pf_eval_gt.py --logs logs/run_MMDD_HHMM_extracted --seeds 0 1 2 --out /tmp/pfeval --gt-dir logs/pf_gt \
+  --variants '{"new": {"n_particles": 1000}, "old": {"n_particles": 1000, "inject_odom": 0, "confirm_path": 0, "stuck_test": false}}'
+```
+핵심 지표는 `wrong1`입니다. 위치가 유효로 표시되는데 실제로는 1 m 넘게 틀린 시간의 비율이고, 이 상태에서 벽에 박힙니다.
