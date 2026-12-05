@@ -37,10 +37,13 @@ def main():
     ap.add_argument('--steps', type=float, default=150e6)
     ap.add_argument('--maps', default='', help='F1_MAP_ROOTS (two roots, ":"-separated); empty = installation + installation_1203')
     ap.add_argument('--map_max', type=int, default=100)
+    ap.add_argument('--plain', action='store_true', help='control: no moving starts (sim_override_1204_car_plain), GAE 0.95')
     ap.add_argument('--rotate', type=float, default=30e6, help='steps between track-set rotations (0 = off)')
     a = ap.parse_args()
     args = json.load(open('results/rma/9/backup/rma_args_adapt.json'))
     args.update(OVERRIDES, name=a.name, algo_idx=a.algo_idx, rma_steps=a.steps)
+    if a.plain:
+        args.update(sim_override='configs/task/sim_override_1204_car_plain.yaml', gae=0.95)
     src = open('train_rma_gpu.py').read() + open('train_ppo_s2r.py').read()
     flags = set(re.findall(r"add_argument\('--([a-zA-Z0-9_]+)'", src))
     store_true = set(re.findall(r"add_argument\('--([a-zA-Z0-9_]+)'[^)]*store_true", src))
