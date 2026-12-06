@@ -221,25 +221,29 @@ class GpuEvaluator:
         self.args, self.device = args, device
         eval_tracks = sorted([t for t in IL.list_variants(IL.MAPS) if variant_map(t) in IL.EVAL_MAPS
                               and (IL.HOLDOUT in t or os.path.basename(t)[:-4] in [m + s for m in IL.EVAL_MAPS for s in ('', '_rev')])])[:args.eval_tracks]
-        sets = dict(eval=(eval_tracks, 'eval', IL.EVAL_SETTINGS), worst=(eval_tracks, 'worst', IL.EVAL_SETTINGS))
+        # (12/06) F1_EVAL_RACE_CAPS=1: race-speed caps only (cap 6-8; the car races at the top cap, slow runs only for mapping)
+        rc = os.environ.get('F1_EVAL_RACE_CAPS', '') == '1'
+        es = ((8.0, 'center'), (6.0, 'center'), (8.0, 'random')) if rc else IL.EVAL_SETTINGS
+        sets = dict(eval=(eval_tracks, 'eval', es), worst=(eval_tracks, 'worst', es))
         if args.get('training_mix'):
-            sets['hall'] = (hall_split()[1], 'eval', ((8.0, 'center'), (4.0, 'center')))
+            sets['hall'] = (hall_split()[1], 'eval', ((8.0, 'center'), (6.0 if rc else 4.0, 'center')))
         if args.short_eval:
-            sets['short'] = (short_tracks(holdout=True), 'eval', IL.SHORT_SETTINGS)
+            sets['short'] = (short_tracks(holdout=True), 'eval', ((8.0, 'center'), (6.0, 'random')) if rc else IL.SHORT_SETTINGS)
         if args.open_eval:
             sets['open'] = (sorted(glob.glob(os.path.join(TP.OPEN_TEST_DIR, args.open_level, '*.npz'))), 'eval',
-                            tuple((c, 'center') for c in args.open_caps))
+                            tuple((c, 'center') for c in ((8.0, 6.0) if rc else args.open_caps)))
         real = [os.path.abspath(t) for t in (args.real_tracks or args.get('training_real_tracks', []) or [])]
         if real:
-            sets['real'] = (real, 'eval', ((8.0, 'center'), (4.0, 'center')))
+            sets['real'] = (real, 'eval', ((8.0, 'center'), (6.0 if rc else 4.0, 'center')))
         # (12/05) F1_EVAL_ROOT: the track set of the qualify / style evaluation sets (default installation_1203)
         eroot = os.environ.get('F1_EVAL_ROOT') or os.path.join(HERE, 'installation_1203')
         q = sorted(glob.glob(os.path.join(eroot, 'maps_real', 'Qualify1202*.npz')))
         if q:
-            sets['qualify'] = (q, 'eval', ((8.0, 'center'), (6.0, 'center'), (5.0, 'center'), (4.0, 'center')))
+            sets['qualify'] = (q, 'eval', ((8.0, 'center'), (7.0, 'center'), (6.0, 'center')) if rc else
+                               ((8.0, 'center'), (6.0, 'center'), (5.0, 'center'), (4.0, 'center')))
         st = sorted(glob.glob(os.path.join(eroot, 'maps_style_1203', '*', 'eval', '*.npz')))
         if st:
-            sets['style'] = (st, 'eval', ((8.0, 'center'), (5.0, 'center')))
+            sets['style'] = (st, 'eval', ((8.0, 'center'), (6.0 if rc else 5.0, 'center')))
         # (12/06) race courses: the 2025 final course copy (Course2025, fwd / rev; a training track) and wall-shifted
         # Qualify1202 variants (training tracks), plus the qualifier and the 2025 course with the worst-case car
         c25 = sorted(glob.glob(os.path.join(eroot, 'maps_hall', 'Course2025*.npz')))
