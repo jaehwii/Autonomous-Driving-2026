@@ -56,6 +56,62 @@ def read_map(map_dir):
     return np.column_stack([org[0] + (ix + 0.5) * res, org[1] + (iy + 0.5) * res]), res, org
 
 
+class NNGrid:
+    '''(12/05) cKDTree.query stand-in for the tracking ICP: the nearest wall cell of every fine grid cell, computed
+    once with the KD-tree (cached next to the map). A point gets the wall cell nearest to its grid cell's centre, so
+    the match is the true nearest wall cell or a neighbour of it (12/05, 48k scan points of run 2304: 98.3 % the same
+    cell as the KD-tree, distance p99 0.2 cm, 6x faster; 2.5 cm cells: 96.5 %, 1.1 cm). The KD-tree query took ~2/3
+    of a particle-filter step.'''
+
+    def __init__(self, pts, tree, res=0.0125, margin=1.0, cache=None):
+        import hashlib
+        self.pts, self.n, self.res = pts, len(pts), float(res)
+        self.lo = pts.min(axis=0) - margin
+        hi = pts.max(axis=0) + margin
+        self.W, self.H = int(np.ceil((hi[0] - self.lo[0]) / res)), int(np.ceil((hi[1] - self.lo[1]) / res))
+        key = hashlib.sha1(pts.tobytes() + repr((self.res, float(margin))).encode()).hexdigest()[:16]
+        z = np.load(cache) if cache and os.path.exists(cache) else None
+        if z is not None and 'key' in z.files and str(z['key']) == key:
+            self.j = z['j']
+        else:
+            cx = self.lo[0] + (np.arange(self.W) + 0.5) * res
+            cy = self.lo[1] + (np.arange(self.H) + 0.5) * res
+            gx, gy = np.meshgrid(cx, cy)
+            _, j = tree.query(np.column_stack([gx.ravel(), gy.ravel()]), distance_upper_bound=margin)
+            self.j = j.reshape(self.H, self.W).astype(np.int32)        # n = no wall cell within margin
+            if cache:
+                try:
+                    np.savez_compressed(cache, j=self.j, key=key)
+                except OSError:
+                    pass
+
+    def query(self, P, distance_upper_bound=np.inf):
+        P = np.asarray(P, float)
+        ix = np.floor((P[:, 0] - self.lo[0]) / self.res).astype(np.int64)
+        iy = np.floor((P[:, 1] - self.lo[1]) / self.res).astype(np.int64)
+        inside = (ix >= 0) & (ix < self.W) & (iy >= 0) & (iy < self.H)
+        j = np.full(len(P), self.n, np.int64)
+        j[inside] = self.j[iy[inside], ix[inside]]
+        d = np.full(len(P), np.inf)
+        ok = j < self.n
+        d[ok] = np.hypot(*(P[ok] - self.pts[j[ok]]).T)
+        far = d > distance_upper_bound
+        d[far], j[far] = np.inf, self.n
+        return d, j
+
+
+def _quantile(a, q):
+    '''np.quantile(a, q) (linear interpolation) by a partial sort: same value, a fraction of the time'''
+    n = len(a)
+    if n == 1:
+        return float(a[0])
+    x = q * (n - 1)
+    lo = int(np.floor(x))
+    hi = min(lo + 1, n - 1)
+    part = np.partition(a, (lo, hi))
+    return float(part[lo] + (part[hi] - part[lo]) * (x - lo))
+
+
 def normals(pts, tree, k=16, flat=0.5):
     '''wall cells of a 5 cm grid: k 16 / flat 0.5 keeps 65 % of the cells (11/24 map; k 10 / 0.3: 31 %, the
     scan then matched only 15-45 % of its beams). Same accuracy (3.5 cm median vs the map tool's poses)'''
@@ -79,7 +135,8 @@ def icp(src, tgt, tree, tgt_n, tgt_ok, init, iters=10, d_max=(0.5, 0.25, 0.12)):
             return pose, np.inf, 0, 0.0
         p, q, n = P[m], tgt[j[m]], tgt_n[j[m]]
         r = np.einsum('ij,ij->i', p - q, n)
-        keep = np.abs(r) <= np.quantile(np.abs(r), 0.85)
+        ar = np.abs(r)
+        keep = ar <= _quantile(ar, 0.85)
         p, n, r = p[keep], n[keep], r[keep]
         rel = p - pose[:2]
         J = np.column_stack([n[:, 0], n[:, 1], n[:, 0] * -rel[:, 1] + n[:, 1] * rel[:, 0]])
@@ -123,6 +180,7 @@ class ScanLocalizer:
                    sweep_frac=0.75,     # the 270 deg field takes 3/4 of the 25 ms revolution (UST-10LX)
                    yaw_from_icp=False,  # (12/02 offline: mixed, off) predict the turn with the last scan-matched yaw rate, not the odom's (the odom
                                         # yaw is v*tan(steer)/L: 12/02 the car turned ~1/1.8 of that at 2 m/s, understeer)
+                   nn_grid=False,       # (12/05) NNGrid instead of the KD-tree for every ICP / explained query (pf: on)
                    ema_rate=0.3,        # weight of the newest scan in the explained running mean (was 0.1: ~10 scans)
                    explained_track=0.6)   # tracking: running mean of the explained share below this -> lost. 12/02 run 2038:
                                         # a pose that drifted in a fast hairpin kept 36-52 % for 1 s and stayed "valid" at 0.45,
@@ -137,6 +195,8 @@ class ScanLocalizer:
         self.pts, self.res, self.org = read_map(map_dir)
         self.tree = cKDTree(self.pts)
         self.n, self.ok = normals(self.pts, self.tree)
+        self.nn = (NNGrid(self.pts, self.tree, cache=os.path.join(map_dir, 'nn_grid_125.npz'))
+                   if self.cfg['nn_grid'] else self.tree)
         self.pose, self.last_odom = None, None
         self.bad, self.valid, self.confirm = 0, False, 0
         self.lost, self.k_lost, self.ema = False, 0, 1.0
@@ -162,12 +222,12 @@ class ScanLocalizer:
 
     def explained(self, src, pose, d=0.10):
         '''share of the scan points within d of a map wall cell'''
-        dist, _ = self.tree.query(transform(src, pose), distance_upper_bound=d)
+        dist, _ = self.nn.query(transform(src, pose), distance_upper_bound=d)
         return float(np.isfinite(dist).mean()) if len(dist) else 0.0
 
-    def match(self, src, init):
+    def match(self, src, init, iters=None):
         c = self.cfg
-        pose, res, n_in, cons = icp(src, self.pts, self.tree, self.n, self.ok, init, iters=c['iters'])
+        pose, res, n_in, cons = icp(src, self.pts, self.nn, self.n, self.ok, init, iters=iters or c['iters'])
         self.last_cons = cons
         good = res < c['res_ok'] and n_in >= c['min_inliers']
         return pose, res, n_in, good
@@ -188,7 +248,7 @@ class ScanLocalizer:
                 d = np.hypot(c[:, 0] - pred[0], c[:, 1] - pred[1]) + 1.0 * np.abs(wrap(c[:, 2] - pred[2]))
                 self.sweep = np.argsort(d)
             p0 = self.candidates[self.sweep[j]]
-        p, res, n_in, _ = icp(src, self.pts, self.tree, self.n, self.ok, p0, iters=12, d_max=(1.0, 0.5, 0.25, 0.12))
+        p, res, n_in, _ = icp(src, self.pts, self.nn, self.n, self.ok, p0, iters=12, d_max=(1.0, 0.5, 0.25, 0.12))
         if (res < self.cfg['res_ok'] and n_in >= self.cfg['min_inliers'] * 1.5        # stricter than tracking
                 and self.explained(src, p) >= self.cfg['explained_refind']):
             return p, res, n_in, self.cfg['confirm_local' if local else 'confirm_global']
@@ -203,7 +263,7 @@ class ScanLocalizer:
         self.candidates = np.asarray(candidates, float)
         hyp = []
         for c0 in candidates:
-            p, res, n_in, _ = icp(src, self.pts, self.tree, self.n, self.ok, c0, iters=6, d_max=(1.0, 0.5, 0.25))
+            p, res, n_in, _ = icp(src, self.pts, self.nn, self.n, self.ok, c0, iters=6, d_max=(1.0, 0.5, 0.25))
             if np.isfinite(res) and res < 2 * self.cfg['res_ok'] and n_in >= self.cfg['min_inliers']:
                 sc = self.explained(src, p) - 2.0 * res
                 if prefer is not None:

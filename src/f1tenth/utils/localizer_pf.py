@@ -102,6 +102,7 @@ class ParticleLocalizer(ScanLocalizer):
         inject_track=0.0,       # tracking: (off) share redrawn each scan
         pf_refine=True,         # ICP on the particle mean (cm accuracy); rejected if it moves > refine_max
         refine_max=0.3,         # [m]
+        refine_iters=10,        # ICP iterations of the refinement (the particle mean is a warm start)
         pf_deskew=False,        # (12/04, off: offline no better, alone worse) beams moved to the mid-sweep car pose (motion from odom over the scan period):
                                 # at 8 m/s the car moves 0.15 m during the 270 deg sweep; the filter lagged 10-21 %
                                 # on the long straight (runs 1731 / 1838 / 1848)
@@ -132,6 +133,7 @@ class ParticleLocalizer(ScanLocalizer):
 
     def __init__(self, map_dir, laser_x=0.13, **cfg):
         pf_cfg = {k: cfg.pop(k) for k in list(cfg) if k in self.PF_DEFAULT}
+        cfg.setdefault('nn_grid', True)          # (12/05) grid lookup instead of the KD-tree in the ICP refinement
         super().__init__(map_dir, laser_x=laser_x, **cfg)
         self.pf = dict(self.PF_DEFAULT, **pf_cfg)
         self.rng = np.random.default_rng(self.pf['seed'])
@@ -167,6 +169,7 @@ class ParticleLocalizer(ScanLocalizer):
         self.cell_index = -np.ones((H, W), np.int64)
         self.cell_index[iy, ix] = np.arange(len(iy))
         self.glt = tab
+        self.glt_flat = np.ascontiguousarray(tab).ravel()
         self.max_c = int(round(p['max_range'] / self.gres))
 
     def _sensor_table(self):
@@ -186,6 +189,7 @@ class ParticleLocalizer(ScanLocalizer):
         tab[:n - 1, :] += p['z_rand'] / (n - 1)
         tab /= tab.sum(axis=0, keepdims=True)
         self.log_table = np.log(np.maximum(tab, 1e-12)) / p['squash']
+        self.log_flat = np.ascontiguousarray(self.log_table).ravel()
 
     def _beams(self, ranges, angles, motion=None):
         '''motion: the car's (dx, dy, dyaw) over one scan period (25 ms) in its frame -> beams deskewed to mid-sweep'''
@@ -208,7 +212,8 @@ class ParticleLocalizer(ScanLocalizer):
         return np.minimum(np.rint(r / self.gres), self.max_c).astype(np.int64), a
 
     def _expected(self, parts, beam_angles):
-        '''expected range [cells] of every beam from every particle (laser at laser_x ahead of base_link)'''
+        '''expected range [cells] of every beam from every particle (laser at laser_x ahead of base_link).
+        (12/05) flat-index lookups into the table (np.take): same values as glt[cell, k], ~2x faster'''
         c, s = np.cos(parts[:, 2]), np.sin(parts[:, 2])
         lx = parts[:, 0] + self.laser_x * c
         ly = parts[:, 1] + self.laser_x * s
@@ -218,11 +223,12 @@ class ParticleLocalizer(ScanLocalizer):
         ok = (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H)
         cell = np.full(len(parts), -1, np.int64)
         cell[ok] = self.cell_index[iy[ok], ix[ok]]
-        th = (parts[:, 2][:, None] + beam_angles[None, :]) % (2 * np.pi)
-        k = np.rint(th / (2 * np.pi) * self.pf['n_theta']).astype(np.int64) % self.pf['n_theta']
-        exp = np.zeros((len(parts), len(beam_angles)), np.int64)
+        nt = self.pf['n_theta']
         on = cell >= 0
-        exp[on] = self.glt[cell[on][:, None], k[on]]
+        th = (parts[on, 2][:, None] + beam_angles[None, :]) % (2 * np.pi)
+        k = np.rint(th / (2 * np.pi) * nt).astype(np.int64) % nt
+        exp = np.zeros((len(parts), len(beam_angles)), np.int64)
+        exp[on] = np.take(self.glt_flat, cell[on][:, None] * nt + k)
         return exp, on
 
     # ------------------------------------------------------------------ particle set
@@ -285,7 +291,7 @@ class ParticleLocalizer(ScanLocalizer):
 
     def _weigh(self, obs, beam_angles):
         exp, on = self._expected(self.parts, beam_angles)
-        logw = self.log_table[obs[None, :], exp].sum(axis=1)
+        logw = np.take(self.log_flat, obs[None, :] * self.log_table.shape[1] + exp).sum(axis=1)
         logw = np.where(on, logw, logw + np.log(self.pf['off_track']) - 50.0)
         return logw
 
@@ -373,7 +379,7 @@ class ParticleLocalizer(ScanLocalizer):
         src = self.points(ranges, angles)
         res, n_in, good_icp = np.inf, 0, False
         if p['pf_refine'] and len(src) >= 50 and sxy < 2 * p['valid_xy']:
-            q, res, n_in, good_icp = self.match(src, mean)
+            q, res, n_in, good_icp = self.match(src, mean, iters=p['refine_iters'])
             if good_icp and np.hypot(*(q[:2] - mean[:2])) < p['refine_max'] and abs(wrap(q[2] - mean[2])) < 0.2:
                 pose = q
                 # pull the cloud toward the refined pose a little (keeps the filter and the output together)
