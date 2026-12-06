@@ -524,7 +524,7 @@ class GpuF1Env:
     SPEED_DEFICIT_COST, SPEED_DEFICIT_SHARE, STRAIGHT_V_REF = 0.0, 0.85, 0.0
     # (12/06) extra time cost per step while the race-line plan speed at the car is below CORNER_V [m/s]: the time
     # through hairpins / S-bends (entry braking, apex, exit up to CORNER_V) costs more than on straights
-    CORNER_TIME_COST, CORNER_V = 0.0, 4.0
+    CORNER_TIME_COST, CORNER_V, CORNER_V_MIN = 0.0, 4.0, 0.0   # (CORNER_V_MIN: skip the steering-limited hairpins)
     STRAIGHT_HEADING_COST, STRAIGHT_OFFSET_COST, LAT_ACC_MODE = 0.0, 0.0, 'yaw_proxy'
     STUCK_TIME, STUCK_DIST, BACKWARD_DIST = 0.0, 0.5, 2.0
     HARD_PROB, HARD_FRAC = 0.0, 0.4
@@ -1499,7 +1499,8 @@ class GpuF1Env:
             ln = self.line
             tid = self.tid[idx]
             i = nearest_point(ln['xy'], ln['n'], tid, st[:, 0], st[:, 1])
-            corner = torch.where(ln['v'][tid, i] < self.CORNER_V, torch.full_like(z, self.CORNER_TIME_COST), z)
+            vl = ln['v'][tid, i]
+            corner = torch.where((vl < self.CORNER_V) & (vl >= self.CORNER_V_MIN), torch.full_like(z, self.CORNER_TIME_COST), z)
         r['corner_cost'] = corner
         rew = (r['forward_reward'] - r['collision_cost'] - r['steer_cost'] - r['straight_cost'] - r['time_cost']
                - r['wall_cost'] - r['lat_cost'] - r['bay_cost'] - r['line_cost'] - r['deficit_cost'] + r['lap_bonus']

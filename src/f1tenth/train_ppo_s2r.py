@@ -200,6 +200,7 @@ def get_args():
     p.add_argument('--corner_time_cost', type=float, default=0.0,
                    help='(12/06, GPU sim) extra time cost per step where the race-line plan speed < --corner_v')
     p.add_argument('--corner_v', type=float, default=4.0)
+    p.add_argument('--corner_v_min', type=float, default=0.0, help='(12/06) corner time cost only where plan speed >= this')
     p.add_argument('--uncapped_prob', type=float, default=0.5,
                    help='share of training episodes without a speed cap (a capped car gets no speed signal)')
     p.add_argument('--hard_prob', type=float, default=0.0,
@@ -407,7 +408,7 @@ def env_config(args):
                 STRAIGHT_HEADING_COST=args.straight_heading_cost, STRAIGHT_OFFSET_COST=args.straight_offset_cost,
                 STRAIGHT_BACK=args.straight_back, STRAIGHT_ENTRY_RESET=bool(args.straight_entry_reset),
                 STRAIGHT_CURV=args.straight_curv, STRAIGHT_V_REF=args.straight_v_ref, SPEED_DEFICIT_COST=args.speed_deficit_cost,
-                SPEED_DEFICIT_SHARE=args.speed_deficit_share, CORNER_TIME_COST=args.get('corner_time_cost', 0.0), CORNER_V=args.get('corner_v', 4.0), BAY_COST=args.bay_cost, LINE_COST=args.line_cost, LINE_MARGIN=args.line_margin, TIME_COST=args.time_cost, WALL_COST=args.wall_cost,
+                SPEED_DEFICIT_SHARE=args.speed_deficit_share, CORNER_TIME_COST=args.get('corner_time_cost', 0.0), CORNER_V=args.get('corner_v', 4.0), CORNER_V_MIN=args.get('corner_v_min', 0.0), BAY_COST=args.bay_cost, LINE_COST=args.line_cost, LINE_MARGIN=args.line_margin, TIME_COST=args.time_cost, WALL_COST=args.wall_cost,
                 WALL_MARGIN=args.wall_margin, LAT_COST=args.lat_cost, LAT_GRIP_SHARE=args.lat_grip_share,
                 LAT_ACC_MODE=args.lat_acc_mode,
                 LAP_BONUS=args.lap_bonus, LAP_BONUS_REF_SCALE=args.lap_bonus_ref_scale, LAP_BONUS_SKIP_FIRST=bool(args.lap_bonus_skip_first), LAP_BONUS_SIGNED=bool(args.lap_bonus_signed), uncapped_prob=args.uncapped_prob,
