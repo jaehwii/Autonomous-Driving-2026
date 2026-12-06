@@ -240,6 +240,15 @@ class GpuEvaluator:
         st = sorted(glob.glob(os.path.join(eroot, 'maps_style_1203', '*', 'eval', '*.npz')))
         if st:
             sets['style'] = (st, 'eval', ((8.0, 'center'), (5.0, 'center')))
+        # (12/06) race courses: the 2025 final course copy (Course2025, fwd / rev; a training track) and wall-shifted
+        # Qualify1202 variants (training tracks), plus the qualifier and the 2025 course with the worst-case car
+        c25 = sorted(glob.glob(os.path.join(eroot, 'maps_hall', 'Course2025*.npz')))
+        qv = sorted(glob.glob(os.path.join(eroot, 'maps_real', 'Qualify1202_variants', '*.npz')))[::6]
+        if c25 or qv:
+            sets['race'] = (c25 + qv, 'eval', ((8.0, 'center'), (6.0, 'center')))
+        if c25 or q:
+            sets['race_worst'] = ([p for p in q if p.endswith(('Qualify1202.npz', 'Qualify1202_rev.npz'))] + c25, 'worst',
+                                  ((8.0, 'center'),))
         self.sets = {k: v for k, v in sets.items() if v[0]}
         paths = sorted({os.path.abspath(p) for v in self.sets.values() for p in v[0]})
         pv = get_obs_config(IL.get_args([]))['preview']
