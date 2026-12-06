@@ -75,18 +75,30 @@ def run(log, name, ov, t0, t1, every_scan=False):
     while k0 < len(ts) and not cp.start(R[k0], ang, od[k0], hint=hint)[0]:
         k0 += 1
     cost = 0.0 if every_scan else JETSON_MS_PER_PARTICLE * n / 1000.0
-    done, inflight, prev = None, None, None
+    # (12/05) the car's loc_async worker (agent_node.locWorker): when it is free it takes the newest scan that has
+    # arrived (older waiting ones are dropped) -- a scan that came in during a step starts as soon as the step ends.
+    # (Before: the next scan after the step ended, i.e. every other scan at 26-50 ms steps: rate underestimated.)
+    free_at, pending = -np.inf, None
+    done, results = None, []                     # results: (result, completion time) in completion order
     rows, steps = [], []
+
+    def process(k, start):
+        pose, valid, info = cp.loc_step(R[k], ang, od[k], float(ts[k]))
+        res = (None if pose is None else np.array(pose, float), bool(valid), od[k], ts[k], bool(info.get('stuck')))
+        steps.append((ts[k], *(res[0] if res[0] is not None else (np.nan,) * 3), res[1], *od[k], res[4]))
+        results.append((res, start + cost))
+        return start + cost
+
     for k in range(k0 + 1, len(ts)):
-        if inflight is not None and ts[k] >= inflight[1]:
-            done, inflight = inflight[0], None
-        if inflight is None:
-            pose, valid, info = cp.loc_step(R[k], ang, od[k], float(ts[k]))
-            res = (None if pose is None else np.array(pose, float), bool(valid), od[k], ts[k], bool(info.get('stuck')))
-            steps.append((ts[k], *(res[0] if res[0] is not None else (np.nan,) * 3), res[1], *od[k], res[4]))
-            inflight = (res, ts[k] + cost)
-            if cost == 0.0:
-                done, inflight = res, None
+        if pending is not None and free_at <= ts[k]:
+            free_at = process(pending, max(free_at, ts[pending]))
+            pending = None
+        if free_at <= ts[k]:
+            free_at = process(k, ts[k])
+        else:
+            pending = k
+        while results and results[0][1] <= ts[k]:
+            done = results.pop(0)[0]
         if done is None or done[0] is None:
             continue
         p = cp.propagate(done[0], done[2], od[k])

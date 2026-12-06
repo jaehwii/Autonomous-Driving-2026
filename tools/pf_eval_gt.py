@@ -15,6 +15,10 @@ WT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(WT, 'tools'))
 import pf_offline_eval as E
 GT_DIR = os.environ.get('PF_GT_DIR', 'logs/pf_gt')
+# Jetson time of one filter step at 1000 particles [ms] (pf_offline_eval: 41 ms, 12/03-12/04 logs). Faster code: scale it
+# by the PC time ratio, e.g. PF_JETSON_MS=20.5 for a step that takes half the PC time.
+if os.environ.get('PF_JETSON_MS'):
+    E.JETSON_MS_PER_PARTICLE = float(os.environ['PF_JETSON_MS']) / 1000.0
 from scipy.spatial import cKDTree
 import loc_test as LT
 _orig_load = LT.load_log
