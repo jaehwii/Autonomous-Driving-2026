@@ -10,6 +10,10 @@
    - PC 3.0 → 1.9 ms, Jetson 추정 41 → 26 ms, 위치추정 주기 24 → 38 Hz
    - 오프라인 결과: 1 m 넘게 틀림 2.5 → 1.6 %
    - 차에서 agent 탭 로그의 위치추정 스텝 시간(`step ... ms`)이 25 ms 근처인지 확인해 주세요. 30 ms를 넘으면 알려 주세요.
+4. **(12/07) 진행 방향 제약**: 코스를 거꾸로 보는 위치 후보의 점수를 1/100로 낮춥니다.
+   - 헤어핀 구역에서 옆 통로를 거꾸로 달리는 것으로 착각하는 경우가 남은 오류의 54 %였습니다.
+   - 오프라인 결과: 1 m 넘게 틀림 1.6 → 0.9 %, 0.5 m 넘게 틀림 2.6 → 1.8 %, 유효 87.9 → 89.1 %
+   - 달리는 방향은 시작할 때 차가 보는 방향으로 정해집니다(`_rev` 코스도 자동). 충돌 뒤 실제로 돌아선 경우를 위해 완전히 막지는 않습니다.
 
 ## 1. 받기 (처음 쓰는 PC)
 ```bash
@@ -54,6 +58,7 @@ python3 tools/pulse_ab.py logs/run_..._extracted:off logs/run_..._extracted:on  
 | 정책 주기나 지연이 이상함 | `loc_async: false` (예전 방식) |
 | 유효 시간이 너무 짧음 (LiDAR 모델이 너무 오래 운전) | `pf_confirm_path: 0.0` |
 | 위치가 이상하게 튐 | `pf_inject_odom: 0.0`, `pf_stuck_test: 'false'` |
+| 차를 코스 반대로 돌려 세운 뒤 위치를 못 잡음 | `pf_dir_prior: 'false'` (따옴표 필요) |
 
 agent 탭 시작 로그의 `[preview] particle filter {...}` 줄에서 실제로 적용된 값을 확인할 수 있습니다.
 
@@ -64,6 +69,6 @@ PY=~/venv/f1tenth/bin/python   # numpy, pandas, scipy 있는 파이썬
 $PY tools/pf_gt_reference.py logs/run_MMDD_HHMM_extracted --out logs/pf_gt
 # 새 설정 vs 이전 설정
 $PY tools/pf_eval_gt.py --logs logs/run_MMDD_HHMM_extracted --seeds 0 1 2 --out /tmp/pfeval --gt-dir logs/pf_gt \
-  --variants '{"new": {"n_particles": 1000}, "old": {"n_particles": 1000, "inject_odom": 0, "confirm_path": 0, "stuck_test": false}}'
+  --variants '{"new": {"n_particles": 1000}, "old": {"n_particles": 1000, "inject_odom": 0, "confirm_path": 0, "stuck_test": false, "dir_prior": false}}'
 ```
 핵심 지표는 `wrong1`입니다. 위치가 유효로 표시되는데 실제로는 1 m 넘게 틀린 시간의 비율이고, 이 상태에서 벽에 박힙니다.
