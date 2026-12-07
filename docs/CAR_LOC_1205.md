@@ -1,5 +1,7 @@
 # 12/05 위치추정 개선: 실차에서 쓰는 법 (어느 PC에서든)
 
+위치추정이 어떻게 동작하는지 전체 설명은 [`docs/LOCALIZATION_OVERVIEW.md`](LOCALIZATION_OVERVIEW.md)에 있습니다.
+
 브랜치: **`claude/1205-car-next`** (다음 주행용, `claude/1205-loc-improve` + VESC 펄스 제한 A/B). 차 브랜치 `gpu-sim-car` 위에 아래를 더했습니다.
 1. **`loc_async`**: 위치추정을 별도 스레드에서 돌려, 정책이 매 스캔(초당 40번, 시뮬레이터와 같음) 돕니다.
    - 켜기 전에는 정책이 위치추정을 기다려서 초당 23–26번만 돌았습니다.
