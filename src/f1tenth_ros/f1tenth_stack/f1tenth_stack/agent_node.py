@@ -93,7 +93,7 @@ class AgentNode(Node):
       v = float(self.get_parameter('pf_' + k).value)
       if v >= 0:
         a[k] = v
-    for k in ('stuck_test', 'dir_prior'):
+    for k in ('stuck_test', 'dir_prior', 'ms_check'):
       st = str(self.get_parameter('pf_' + k).value).lower()
       if st in ('true', 'false'):
         a[k] = st == 'true'
@@ -137,11 +137,13 @@ class AgentNode(Node):
     self.declare_parameter('pf_particles', 1500)
     # (12/05) particle-filter switches (utils/localizer_pf.py PF_DEFAULT; docs/CAR_LOC_1205.md). Negative / 'default' =
     # the code's default: pf_confirm_path 1.0 m re-find probation, pf_inject_odom 0.05, pf_stuck_test true,
-    # (12/07) pf_dir_prior true (poses facing against the racing direction are unlikely)
+    # (12/07) pf_dir_prior true (poses facing against the racing direction are unlikely), pf_ms_check true (the
+    # scans of the last 2.4 m must fit the map behind the pose too)
     self.declare_parameter('pf_confirm_path', -1.0)
     self.declare_parameter('pf_inject_odom', -1.0)
     self.declare_parameter('pf_stuck_test', 'default')
     self.declare_parameter('pf_dir_prior', 'default')
+    self.declare_parameter('pf_ms_check', 'default')
     # (12/05) localization in its own thread: the policy runs at every scan (40 Hz, as in the simulator) with the
     # newest pose moved on to this scan by the wheel odometry. Inline (False) the particle filter (~41 ms on the
     # Jetson) runs before the policy and the node skips scans: 23-26 policy commands per second on 12/03-12/04
