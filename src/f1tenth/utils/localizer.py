@@ -421,6 +421,7 @@ class CarPreview:
         if method == 'pf':
             from utils.localizer_pf import ParticleLocalizer
             self.loc = ParticleLocalizer(map_dir, laser_x=laser_x, **loc_cfg)
+            self.loc.set_course(np.load(course_npz)['centerline'])    # course direction per map cell (dir_prior)
         else:
             self.loc = ScanLocalizer(map_dir, laser_x=laser_x, **loc_cfg)
         self.shift = float(laser_x) - float(lidar_pos_offset)      # base_link -> sim pose reference, along x
@@ -429,6 +430,7 @@ class CarPreview:
                     for c in (course_npz, other) if os.path.exists(c)}
         self.other = {course_npz: other, other: course_npz}
         self.course, self.tp = course_npz, self.tps[course_npz]
+        self.course0 = course_npz       # set_course's centerline: driving it reversed (the _rev course) -> course_dir -1
         self.started = False
         self.hint = None                # race-line index of the last valid pose (projection stays in this corridor)
         self.was_valid = True
@@ -483,6 +485,8 @@ class CarPreview:
         if note is not None and 'does not exist' in note:
             return False, msg + '; ' + note
         self.started = True
+        if hasattr(self.loc, 'course_dir'):     # dir_prior: the racing direction, fixed at the start (a later switch
+            self.loc.course_dir = 1 if self.course == self.course0 else -1      # from a wrong pose must not move it)
         self.was_valid = True
         return True, msg + ('; ' + note if note else '')
 
@@ -535,6 +539,8 @@ class CarPreview:
         if note is not None and 'does not exist' in note:
             return False, msg + '; ' + note
         self.started = True
+        if hasattr(self.loc, 'course_dir'):     # dir_prior: the racing direction, fixed at the start (a later switch
+            self.loc.course_dir = 1 if self.course == self.course0 else -1      # from a wrong pose must not move it)
         self.was_valid = True
         return True, msg + ('; ' + note if note else '')
 

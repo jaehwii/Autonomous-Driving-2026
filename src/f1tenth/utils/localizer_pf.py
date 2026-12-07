@@ -129,6 +129,13 @@ class ParticleLocalizer(ScanLocalizer):
                                 # jumps 10.2 -> 4.3 per run, valid 93.3 -> 88.7 % (the drop is mostly run 1947, which
                                 # started against a wall; its old 'valid' was 21 % wrong)
         confirm_explained=0.75,
+        dir_prior=True,         # (12/07) particles facing against the driving direction of the course (heading more than
+                                # acos(dir_cos) off the centerline direction at their cell) get dir_weight each step, and
+                                # the lost-search draws only course-direction headings. 12/02-12/04 logs: the car faced
+                                # against the course 0.7 % of the time, 54 % of the valid-but-> 1 m off poses did.
+                                # 13 logs x 5 seeds: valid-but > 1 m off 1.62 -> 0.91 %, > 0.5 m 2.56 -> 1.84 %,
+                                # valid 87.9 -> 89.1 % (weights 1e-1 / 1e-3 and dir_cos 0 were not better)
+        dir_cos=-0.3, dir_weight=1e-2,
         seed=0)
 
     def __init__(self, map_dir, laser_x=0.13, **cfg):
@@ -148,6 +155,7 @@ class ParticleLocalizer(ScanLocalizer):
         self.track = []                              # (odom, pose) of the last filter steps (stuck check)
         self.last_odom_prev = None
         self.rec = None                              # (odom, pose, path) at a re-find (confirm_path)
+        self.cell_h, self.course_dir = None, 1       # set_course: centerline direction at every free cell (dir_prior)
 
     # ------------------------------------------------------------------ lookup table + sensor model
     def _load_glt(self, map_dir):
@@ -168,6 +176,7 @@ class ParticleLocalizer(ScanLocalizer):
                 pass
         self.cell_index = -np.ones((H, W), np.int64)
         self.cell_index[iy, ix] = np.arange(len(iy))
+        self.cell_iy, self.cell_ix = iy, ix
         self.glt = tab
         self.glt_flat = np.ascontiguousarray(tab).ravel()
         self.max_c = int(round(p['max_range'] / self.gres))
@@ -244,11 +253,41 @@ class ParticleLocalizer(ScanLocalizer):
         c = self.candidates
         if c is None or not len(c):
             return None
+        if self.pf['dir_prior'] and self.cell_h is not None:
+            c = c[~self._against(c)]
+            if not len(c):
+                return None
         j = self.rng.integers(0, len(c), n)
         out = c[j].copy()
         out[:, 0] += self.rng.normal(0, 0.25, n)
         out[:, 1] += self.rng.normal(0, 0.25, n)
         out[:, 2] = wrap(out[:, 2] + self.rng.normal(0, 0.2, n))
+        return out
+
+    def set_course(self, centerline):
+        '''centerline direction at every free map cell (nearest centerline point); course_dir +1 / -1 (CarPreview)
+        says whether the car drives along the centerline or against it'''
+        from scipy.spatial import cKDTree
+        c = np.asarray(centerline, float)
+        t = np.roll(c, -1, 0) - np.roll(c, 1, 0)
+        hc = np.arctan2(t[:, 1], t[:, 0])
+        xy = np.column_stack([self.gorg[0] + (self.cell_ix + 0.5) * self.gres,
+                              self.gorg[1] + (self.cell_iy + 0.5) * self.gres])
+        _, j = cKDTree(c).query(xy)
+        self.cell_h = hc[j]
+
+    def _against(self, poses):
+        '''poses facing against the course's driving direction (False off the map's free cells)'''
+        ix = np.floor((poses[:, 0] - self.gorg[0]) / self.gres).astype(np.int64)
+        iy = np.floor((poses[:, 1] - self.gorg[1]) / self.gres).astype(np.int64)
+        H, W = self.free.shape
+        ok = (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H)
+        cell = np.full(len(poses), -1, np.int64)
+        cell[ok] = self.cell_index[iy[ok], ix[ok]]
+        out = np.zeros(len(poses), bool)
+        on = cell >= 0
+        h = self.cell_h[cell[on]] + (0.0 if self.course_dir > 0 else np.pi)
+        out[on] = np.cos(poses[on, 2] - h) < self.pf['dir_cos']
         return out
 
     def reset(self, pose, odom=None):
@@ -368,6 +407,8 @@ class ParticleLocalizer(ScanLocalizer):
         self._motion(rel, speed)
         obs, ba = self._beams(ranges, angles, rel * (0.025 / dt))
         logw = self._weigh(obs, ba) + np.log(np.maximum(self.w, 1e-300))
+        if p['dir_prior'] and self.cell_h is not None:
+            logw = np.where(self._against(self.parts), logw + np.log(p['dir_weight']), logw)
         logw -= logw.max()
         w = np.exp(logw)
         self.w = w / w.sum()
