@@ -136,6 +136,16 @@ class ParticleLocalizer(ScanLocalizer):
                                 # 13 logs x 5 seeds: valid-but > 1 m off 1.62 -> 0.91 %, > 0.5 m 2.56 -> 1.84 %,
                                 # valid 87.9 -> 89.1 % (weights 1e-1 / 1e-3 and dir_cos 0 were not better)
         dir_cos=-0.3, dir_weight=1e-2,
+        ms_check=True,          # (12/07) multi-scan check: the scans of the last ms_back metres, placed behind the pose by
+                                # the wheel odometry (its turn scaled by each of ms_scales, best kept), must lie on the map
+                                # walls (share within ms_d >= ms_thr); ms_hold failed checks in a row -> lost. One scan
+                                # fits a look-alike place (or a wall the car is stuck against) as well as the right
+                                # one; the scans of the last metres (the corner before) do not. 13 logs x 5 seeds (after
+                                # dir_prior): valid-but > 1 m off 0.91 -> 0.18 %, > 0.5 m 1.84 -> 0.58 %; moving > 1 m/s
+                                # valid 97.4 -> 96.9 %, standing / stuck against a wall: wrong-valid 11.1 -> 1.6 % of the
+                                # time (valid 85 -> 42 %). PC step +8 %. hold 3: more re-find cycles, worse
+        ms_back=(0.6, 1.2, 1.8, 2.4), ms_scales=(1.0, 0.85, 0.7, 0.55), ms_d=0.25, ms_thr=0.6, ms_hold=8,
+        ms_every=2, ms_max_t=4.0, ms_sub=2,
         seed=0)
 
     def __init__(self, map_dir, laser_x=0.13, **cfg):
@@ -156,6 +166,7 @@ class ParticleLocalizer(ScanLocalizer):
         self.last_odom_prev = None
         self.rec = None                              # (odom, pose, path) at a re-find (confirm_path)
         self.cell_h, self.course_dir = None, 1       # set_course: centerline direction at every free cell (dir_prior)
+        self.ms_hist, self.ms_path, self.ms_bad, self.ms_n = [], 0.0, 0, 0     # ms_check
 
     # ------------------------------------------------------------------ lookup table + sensor model
     def _load_glt(self, map_dir):
@@ -290,8 +301,34 @@ class ParticleLocalizer(ScanLocalizer):
         out[on] = np.cos(poses[on, 2] - h) < self.pf['dir_cos']
         return out
 
+    def _ms_score(self, pose):
+        '''multi-scan check: best (over the odom turn scales) share of the past scans' points near a map wall when
+        they are placed behind pose by the odometry; None when the history is too short (slow / just started)'''
+        p, H = self.pf, self.ms_hist
+        back = p['ms_back']
+        paths = np.array([h[0] for h in H])
+        cur = paths[-1]
+        if cur - paths[0] < back[-1] - 0.05:
+            return None
+        js = [min(int(np.searchsorted(paths, cur - b)), len(H) - 1) for b in back]
+        j0 = min(js)
+        if H[-1][3] - H[j0][3] > p['ms_max_t']:
+            return None
+        inc = np.array([h[1] for h in H[j0 + 1:]])
+        best = 0.0
+        for sc in p['ms_scales']:
+            th = np.concatenate([[0.0], np.cumsum(inc[:, 2] * sc)])
+            c, sn = np.cos(th[:-1]), np.sin(th[:-1])
+            x = np.concatenate([[0.0], np.cumsum(c * inc[:, 0] - sn * inc[:, 1])])
+            y = np.concatenate([[0.0], np.cumsum(sn * inc[:, 0] + c * inc[:, 1])])
+            qk = np.array([x[-1], y[-1], th[-1]])
+            pts = [transform(H[j][2], relative(qk, np.array([x[j - j0], y[j - j0], th[j - j0]]))) for j in js]
+            best = max(best, self.explained(np.vstack(pts), pose, d=p['ms_d']))
+        return best
+
     def reset(self, pose, odom=None):
         super().reset(pose, odom)
+        self.ms_bad = 0
         n = self.pf['n_particles']
         self.parts = self._spread(np.asarray(pose, float), n, 0.08, 0.05)
         self.w = np.full(n, 1.0 / n)
@@ -518,6 +555,25 @@ class ParticleLocalizer(ScanLocalizer):
                     else:
                         self.pf_stats['stuck_kept'] = self.pf_stats.get('stuck_kept', 0) + 1
                     self.track = []
+        # multi-scan check (ms_check): keep the scans with their odometry, test the pose against the last metres
+        if p['ms_check']:
+            self.ms_path += float(np.hypot(rel[0], rel[1]))
+            t_now = self.stamp if self.stamp is not None else self.ms_path
+            self.ms_hist.append((self.ms_path, rel.copy(), src[::p['ms_sub']].copy(), t_now))
+            while len(self.ms_hist) > 2 and (self.ms_path - self.ms_hist[1][0] > p['ms_back'][-1] + 0.3
+                                              or t_now - self.ms_hist[1][3] > p['ms_max_t'] + 0.5):
+                self.ms_hist.pop(0)
+            self.ms_n += 1
+            if not self.lost and self.ms_n % p['ms_every'] == 0 and len(src) >= 50:
+                sc = self._ms_score(pose)
+                if sc is not None:
+                    info['ms_score'] = round(sc, 2)
+                    self.ms_bad = self.ms_bad + 1 if sc < p['ms_thr'] else 0
+            if self.ms_bad >= p['ms_hold'] and not self.lost:
+                self.lost, self.confirm, self.rec = True, 0, None     # the last metres do not fit: search again
+                self.bad = self.cfg['hold']
+                info['ms_lost'] = True
+                self.pf_stats['ms_lost'] = self.pf_stats.get('ms_lost', 0) + 1
         self.pose = pose
         self.valid = not self.lost and self.bad < self.cfg['hold'] and self.confirm == 0
         info.update(res=res, inliers=n_in, accepted=bool(ok), explained=ex, confirming=self.confirm)

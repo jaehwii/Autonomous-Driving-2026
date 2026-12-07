@@ -14,6 +14,11 @@
    - 헤어핀 구역에서 옆 통로를 거꾸로 달리는 것으로 착각하는 경우가 남은 오류의 54 %였습니다.
    - 오프라인 결과: 1 m 넘게 틀림 1.6 → 0.9 %, 0.5 m 넘게 틀림 2.6 → 1.8 %, 유효 87.9 → 89.1 %
    - 달리는 방향은 시작할 때 차가 보는 방향으로 정해집니다(`_rev` 코스도 자동). 충돌 뒤 실제로 돌아선 경우를 위해 완전히 막지는 않습니다.
+5. **(12/07) 스캔 묶음 비교**: 최근 2.4 m 동안의 스캔 4장을 바퀴 오도메트리로 현재 위치 뒤에 이어 붙여, 그것들도 맵 벽에 맞는지 확인합니다. 0.45초 정도 계속 안 맞으면 위치를 무효로 하고 다시 찾습니다.
+   - 스캔 한 장은 비슷한 다른 곳이나 차가 박힌 벽에도 잘 맞지만, 지나온 몇 m(직전 코너)는 맞지 않습니다.
+   - 오프라인 결과: 1 m 넘게 틀림 0.91 → 0.18 %, 0.5 m 넘게 틀림 1.84 → 0.58 %
+   - 달리는 중 유효 비율은 97.4 → 96.9 %로 거의 그대로입니다. 벽에 박혀 바퀴만 돌 때는 유효를 대부분 끄고(85 → 42 %), 그때 틀린 위치를 내보내던 시간은 11.1 → 1.6 %로 줄었습니다.
+   - 계산 시간 약 +8 % (Jetson 추정 약 29 ms)
 
 ## 1. 받기 (처음 쓰는 PC)
 ```bash
@@ -49,6 +54,7 @@ tools/drive_session.sh --finish                  # 끝: 정지 + 로그 받기 +
 | 유효 시간이 너무 짧음 (LiDAR 모델이 너무 오래 운전) | `pf_confirm_path: 0.0` |
 | 위치가 이상하게 튐 | `pf_inject_odom: 0.0`, `pf_stuck_test: 'false'` |
 | 차를 코스 반대로 돌려 세운 뒤 위치를 못 잡음 | `pf_dir_prior: 'false'` (따옴표 필요) |
+| 달리는 중에 위치가 자주 무효가 됨 | `pf_ms_check: 'false'` (따옴표 필요) |
 
 agent 탭 시작 로그의 `[preview] particle filter {...}` 줄에서 실제로 적용된 값을 확인할 수 있습니다.
 
@@ -59,6 +65,6 @@ PY=~/venv/f1tenth/bin/python   # numpy, pandas, scipy 있는 파이썬
 $PY tools/pf_gt_reference.py logs/run_MMDD_HHMM_extracted --out logs/pf_gt
 # 새 설정 vs 이전 설정
 $PY tools/pf_eval_gt.py --logs logs/run_MMDD_HHMM_extracted --seeds 0 1 2 --out /tmp/pfeval --gt-dir logs/pf_gt \
-  --variants '{"new": {"n_particles": 1000}, "old": {"n_particles": 1000, "inject_odom": 0, "confirm_path": 0, "stuck_test": false, "dir_prior": false}}'
+  --variants '{"new": {"n_particles": 1000}, "old": {"n_particles": 1000, "inject_odom": 0, "confirm_path": 0, "stuck_test": false, "dir_prior": false, "ms_check": false}}'
 ```
 핵심 지표는 `wrong1`입니다. 위치가 유효로 표시되는데 실제로는 1 m 넘게 틀린 시간의 비율이고, 이 상태에서 벽에 박힙니다.
